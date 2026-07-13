@@ -1,0 +1,129 @@
+.citizen-filter-bar {
+  display: grid;
+  align-items: center;
+  grid-template-columns: minmax(260px, 1fr) minmax(220px, 0.45fr) auto;
+  gap: 12px;
+}
+
+.citizen-pagination {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 18px;
+}
+
+.citizen-sticky-panel {
+  position: sticky;
+  top: 84px;
+}
+
+.citizen-notification-unread {
+  margin: 0 -12px;
+  padding-inline: 12px !important;
+  border-radius: 8px;
+  background: #f0f7ff;
+}
+
+.citizen-notification-icon {
+  display: grid;
+  width: 38px;
+  height: 38px;
+  place-items: center;
+  border-radius: 50%;
+  color: #1f6fb2;
+  background: #e9f3fb;
+  font-size: 18px;
+}
+
+.citizen-chat-card .ant-card-body {
+  display: flex;
+  min-height: min(680px, calc(100vh - 220px));
+  flex-direction: column;
+  gap: 14px;
+}
+
+.citizen-chat-history {
+  display: flex;
+  min-height: 300px;
+  flex: 1;
+  flex-direction: column;
+  gap: 14px;
+  overflow-y: auto;
+  padding: 4px 8px 14px;
+  scroll-behavior: smooth;
+}
+
+.citizen-chat-message {
+  display: flex;
+  max-width: min(82%, 820px);
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.citizen-chat-message.is-user {
+  align-self: flex-end;
+  flex-direction: row-reverse;
+}
+
+.citizen-chat-bubble {
+  padding: 12px 14px;
+  border: 1px solid #dce6f0;
+  border-radius: 4px 14px 14px;
+  background: #f7fafc;
+}
+
+.citizen-chat-message.is-user .citizen-chat-bubble {
+  border-color: #cfe3f6;
+  border-radius: 14px 4px 14px 14px;
+  background: #e9f3fb;
+}
+
+.citizen-chat-suggestions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  overflow-x: auto;
+  padding-block: 2px;
+}
+
+.citizen-chat-input {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding-top: 14px;
+  border-top: 1px solid #dce6f0;
+}
+
+@media (max-width: 760px) {
+  .citizen-filter-bar {
+    grid-template-columns: 1fr;
+  }
+
+  .citizen-filter-bar .ant-btn {
+    width: 100%;
+  }
+
+  .citizen-sticky-panel {
+    position: static;
+  }
+
+  .citizen-chat-card .ant-card-body {
+    min-height: 560px;
+  }
+
+  .citizen-chat-message {
+    max-width: 94%;
+  }
+
+  .citizen-chat-suggestions {
+    align-items: flex-start;
+    flex-direction: column;
+  }
+
+  .citizen-chat-input {
+    flex-direction: column;
+  }
+
+  .citizen-chat-input .ant-btn {
+    width: 100%;
+  }
+}
