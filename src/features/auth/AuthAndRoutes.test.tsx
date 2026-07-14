@@ -1,5 +1,5 @@
 import { App as AntdApp, ConfigProvider } from 'antd';
-import { cleanup, render, screen, waitFor } from '@testing-library/react';
+import { cleanup, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { setupServer } from 'msw/node';
 import type { ReactNode } from 'react';
@@ -13,7 +13,8 @@ import { SESSION_TOKEN_KEY } from '../../services/api/client';
 import { MESSAGES } from '../../shared/constants/messages';
 import type { AuthSession, Permission, SystemRole } from '../../shared/types/domain';
 import { AuthProvider } from './AuthContext';
-import { LoginPage } from './AuthPages';
+import { LoginPage, RegisterPage } from './AuthPages';
+import '../../styles/app.css';
 
 const server = setupServer(...handlers);
 
@@ -56,9 +57,25 @@ function renderLogin() {
   );
 }
 
+function renderRegister() {
+  return render(
+    <Providers initialEntry="/auth/register">
+      <Routes>
+        <Route path="/auth/register" element={<RegisterPage />} />
+      </Routes>
+    </Providers>,
+  );
+}
+
 function requiredInput(name: 'identifier' | 'password'): HTMLInputElement {
   const input = document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
   if (!input) throw new Error(`Không tìm thấy trường ${name} trên biểu mẫu đăng nhập.`);
+  return input;
+}
+
+function requiredRegisterInput(name: string): HTMLInputElement {
+  const input = document.querySelector<HTMLInputElement>(`input[name="${name}"]`);
+  if (!input) throw new Error(`Không tìm thấy trường ${name} trên biểu mẫu đăng ký.`);
   return input;
 }
 
@@ -128,6 +145,71 @@ afterEach(() => {
 afterAll(() => server.close());
 
 describe('LoginPage', () => {
+  it('đưa người dùng về trang chủ bằng cụm nhận diện có thể dùng bằng bàn phím', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const brandLink = screen.getByRole('link', {
+      name: 'Về trang chủ – Cổng an sinh xã hội cấp xã',
+    });
+    expect(brandLink).toHaveAttribute('href', '/');
+    expect(brandLink).toHaveClass('public-brand', 'auth-home-brand');
+    expect(brandLink.querySelector('.anticon-bank')).toBeInTheDocument();
+    expect(brandLink).toHaveTextContent('Cổng an sinh xã hội cấp xã');
+
+    await user.tab();
+    expect(brandLink).toHaveFocus();
+    await user.keyboard('{Enter}');
+
+    expect(await screen.findByTestId('current-location')).toHaveTextContent('/');
+  });
+
+  it('giữ hai trường thông tin đăng nhập cùng kích thước và thẳng hàng', () => {
+    renderLogin();
+
+    const identifierRoot = requiredInput('identifier').closest('.ant-input-affix-wrapper');
+    const passwordRoot = requiredInput('password').closest('.ant-input-affix-wrapper');
+    expect(identifierRoot).toHaveClass('login-credential-input');
+    expect(passwordRoot).toHaveClass('login-credential-input');
+
+    const identifierStyle = getComputedStyle(identifierRoot as Element);
+    const passwordStyle = getComputedStyle(passwordRoot as Element);
+    expect(identifierStyle.width).toBe('100%');
+    expect(passwordStyle.width).toBe(identifierStyle.width);
+    expect(identifierStyle.height).toBe('40px');
+    expect(passwordStyle.height).toBe(identifierStyle.height);
+  });
+
+  it('giữ nguyên ghi nhớ, liên kết hỗ trợ và chức năng hiện ẩn mật khẩu', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+
+    const remember = screen.getByRole('checkbox', { name: 'Ghi nhớ tài khoản' });
+    expect(remember).not.toBeChecked();
+    await user.click(remember);
+    expect(remember).toBeChecked();
+
+    expect(screen.getByRole('link', { name: 'Quên mật khẩu?' })).toHaveAttribute(
+      'href',
+      '/auth/forgot-password',
+    );
+    expect(screen.getByRole('link', { name: 'Đăng ký ngay' })).toHaveAttribute(
+      'href',
+      '/auth/register',
+    );
+
+    const passwordInput = requiredInput('password');
+    const visibilityToggle = passwordInput
+      .closest('.ant-input-password')
+      ?.querySelector<HTMLElement>('.ant-input-password-icon');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    expect(visibilityToggle).toBeInTheDocument();
+    await user.click(visibilityToggle as HTMLElement);
+    expect(passwordInput).toHaveAttribute('type', 'text');
+    await user.click(visibilityToggle as HTMLElement);
+    expect(passwordInput).toHaveAttribute('type', 'password');
+  });
+
   it.each(accounts)(
     'đưa $role đến đúng trang tổng quan sau khi đăng nhập',
     async ({ username, landing }) => {
@@ -210,5 +292,48 @@ describe('ProtectedRoute', () => {
 
     expect(document.querySelector('.ant-spin')).toBeInTheDocument();
     expect(await screen.findByRole('heading', { name: 'Nội dung được phép' })).toBeInTheDocument();
+  });
+});
+
+describe('RegisterPage layout', () => {
+  it('giữ các trường thông tin full-width cùng chiều rộng và không phụ thuộc label', () => {
+    renderRegister();
+
+    const roots = ['citizenId', 'fullName', 'email', 'phone', 'username'].map((name) =>
+      requiredRegisterInput(name).closest('.ant-input-affix-wrapper'),
+    );
+
+    roots.forEach((root) => {
+      expect(root).toHaveClass('register-input');
+      expect(getComputedStyle(root as Element).width).toBe('100%');
+      expect(getComputedStyle(root as Element).height).toBe('40px');
+      expect(getComputedStyle(root?.closest('.ant-form-item-row') as Element).display).toBe(
+        'block',
+      );
+    });
+  });
+
+  it('giữ hai cột mật khẩu bằng nhau và nhóm OTP thẳng theo chiều rộng form', () => {
+    const { container } = renderRegister();
+    const passwordRow = container.querySelector('.register-password-row');
+    const passwordRoot = requiredRegisterInput('password').closest('.ant-input-affix-wrapper');
+    const confirmationRoot = requiredRegisterInput('confirmPassword').closest(
+      '.ant-input-affix-wrapper',
+    );
+    const otpGroup = container.querySelector('.register-otp-group');
+
+    expect(getComputedStyle(passwordRow as Element).display).toBe('grid');
+    expect(getComputedStyle(passwordRow as Element).gridTemplateColumns).toBe(
+      'repeat(2, minmax(0, 1fr))',
+    );
+    expect(getComputedStyle(passwordRoot as Element).width).toBe('100%');
+    expect(getComputedStyle(confirmationRoot as Element).width).toBe('100%');
+    expect(getComputedStyle(passwordRoot as Element).height).toBe('40px');
+    expect(getComputedStyle(confirmationRoot as Element).height).toBe('40px');
+    expect(getComputedStyle(otpGroup as Element).width).toBe('100%');
+    expect(otpGroup).toContainElement(requiredRegisterInput('verificationCode'));
+    expect(
+      within(otpGroup as HTMLElement).getByRole('button', { name: 'Gửi mã OTP' }),
+    ).toBeVisible();
   });
 });

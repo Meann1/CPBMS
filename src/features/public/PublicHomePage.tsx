@@ -1,5 +1,4 @@
 import {
-  BankOutlined,
   CheckCircleOutlined,
   FileSearchOutlined,
   LoginOutlined,
@@ -13,6 +12,7 @@ import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
 import { apiClient } from '../../services/api/client';
 import { PageEmpty, PageError, PageLoading } from '../../shared/components/AsyncStates';
+import { PublicBrandLink } from '../../shared/components/PublicBrandLink';
 import type { Policy } from '../../shared/types/domain';
 
 type PolicyResponse = { items?: Policy[]; data?: Policy[] } | Policy[];
@@ -41,12 +41,7 @@ export function PublicHomePage() {
   return (
     <div>
       <header className="public-header">
-        <Space size={10}>
-          <BankOutlined style={{ color: '#06244b', fontSize: 24 }} />
-          <Typography.Text strong style={{ color: '#06244b', fontSize: 16 }}>
-            Cổng an sinh xã hội cấp xã
-          </Typography.Text>
-        </Space>
+        <PublicBrandLink />
         <Space className="desktop-nav">
           <Button type="text" href="#policies">
             Tra cứu chính sách
@@ -209,13 +204,12 @@ export function PublicHomePage() {
       <footer
         style={{ padding: '28px 5vw', color: 'rgba(255,255,255,.72)', background: '#06244b' }}
       >
-        <Space align="start" size={12}>
-          <BankOutlined style={{ fontSize: 22 }} />
-          <div>
-            <strong style={{ color: 'white' }}>Cổng an sinh xã hội cấp xã</strong>
-            <div>Hệ thống trình diễn độc lập, không dùng cho hồ sơ thật.</div>
+        <div>
+          <PublicBrandLink tone="inverse" className="public-footer-brand" />
+          <div className="public-footer-note">
+            Hệ thống trình diễn độc lập, không dùng cho hồ sơ thật.
           </div>
-        </Space>
+        </div>
       </footer>
 
       <Modal
