@@ -26,6 +26,7 @@ import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { apiClient } from '../../services/api/client';
+import { PublicBrandLink } from '../../shared/components/PublicBrandLink';
 import { landingRoutes } from '../../shared/permissions/authorization';
 import { useAuth } from './AuthContext';
 
@@ -51,14 +52,20 @@ const demoAccounts = [
 function AuthShell({
   children,
   mode = 'login',
+  showHomeBrand = false,
 }: {
   children: ReactNode;
   mode?: 'login' | 'register';
+  showHomeBrand?: boolean;
 }) {
   return (
     <main className="auth-layout">
       <section className="auth-intro" aria-label="Giới thiệu hệ thống">
-        <BankOutlined style={{ fontSize: 42 }} />
+        {showHomeBrand ? (
+          <PublicBrandLink tone="inverse" className="auth-home-brand" />
+        ) : (
+          <BankOutlined style={{ fontSize: 42 }} />
+        )}
         <Typography.Title level={1}>
           {mode === 'register'
             ? 'Đăng ký dịch vụ an sinh trực tuyến'
@@ -118,7 +125,7 @@ export function LoginPage() {
   };
 
   return (
-    <AuthShell>
+    <AuthShell showHomeBrand>
       <Card className="auth-card" variant="borderless">
         <Typography.Title level={2}>Đăng nhập</Typography.Title>
         <Typography.Paragraph type="secondary">
@@ -136,8 +143,10 @@ export function LoginPage() {
             />
           </Form.Item>
         )}
-        <form onSubmit={handleSubmit(submit)} noValidate>
+        <form className="login-form" onSubmit={handleSubmit(submit)} noValidate>
           <Form.Item
+            className="login-credential-field"
+            layout="vertical"
             label="Tên đăng nhập, số điện thoại hoặc email"
             validateStatus={errors.identifier ? 'error' : ''}
             help={errors.identifier?.message}
@@ -147,11 +156,19 @@ export function LoginPage() {
               name="identifier"
               control={control}
               render={({ field }) => (
-                <Input {...field} size="large" prefix={<UserOutlined />} autoComplete="username" />
+                <Input
+                  {...field}
+                  className="login-credential-input"
+                  size="large"
+                  prefix={<UserOutlined />}
+                  autoComplete="username"
+                />
               )}
             />
           </Form.Item>
           <Form.Item
+            className="login-credential-field"
+            layout="vertical"
             label="Mật khẩu"
             validateStatus={errors.password ? 'error' : ''}
             help={errors.password?.message}
@@ -163,6 +180,7 @@ export function LoginPage() {
               render={({ field }) => (
                 <Input.Password
                   {...field}
+                  className="login-credential-input"
                   size="large"
                   prefix={<LockOutlined />}
                   autoComplete="current-password"
@@ -277,7 +295,7 @@ export function RegisterPage() {
           items={[{ title: 'Thông tin' }, { title: 'Xác thực' }]}
           style={{ marginBottom: 24 }}
         />
-        <form onSubmit={handleSubmit(submit)} noValidate>
+        <form className="register-form" onSubmit={handleSubmit(submit)} noValidate>
           {[
             ['citizenId', 'Số CCCD / định danh', <SafetyCertificateOutlined key="id" />],
             ['fullName', 'Họ và tên', <UserOutlined key="name" />],
@@ -287,6 +305,8 @@ export function RegisterPage() {
           ].map(([name, label, icon]) => (
             <Form.Item
               key={String(name)}
+              className="register-full-field"
+              layout="vertical"
               label={String(label)}
               required
               validateStatus={errors[name as keyof RegisterValues] ? 'error' : ''}
@@ -295,49 +315,66 @@ export function RegisterPage() {
               <Controller
                 name={name as keyof RegisterValues}
                 control={control}
-                render={({ field }) => <Input {...(field as any)} size="large" prefix={icon} />}
+                render={({ field }) => (
+                  <Input
+                    {...(field as any)}
+                    className="register-input"
+                    size="large"
+                    prefix={icon}
+                  />
+                )}
               />
             </Form.Item>
           ))}
-          <Space align="start" size={12} style={{ width: '100%' }}>
+          <div className="register-password-row">
             <Form.Item
+              className="register-password-field"
+              layout="vertical"
               label="Mật khẩu"
               required
               validateStatus={errors.password ? 'error' : ''}
               help={errors.password?.message}
-              style={{ flex: 1 }}
             >
               <Controller
                 name="password"
                 control={control}
-                render={({ field }) => <Input.Password {...field} size="large" />}
+                render={({ field }) => (
+                  <Input.Password {...field} className="register-input" size="large" />
+                )}
               />
             </Form.Item>
             <Form.Item
+              className="register-password-field"
+              layout="vertical"
               label="Xác nhận mật khẩu"
               required
               validateStatus={errors.confirmPassword ? 'error' : ''}
               help={errors.confirmPassword?.message}
-              style={{ flex: 1 }}
             >
               <Controller
                 name="confirmPassword"
                 control={control}
-                render={({ field }) => <Input.Password {...field} size="large" />}
+                render={({ field }) => (
+                  <Input.Password {...field} className="register-input" size="large" />
+                )}
               />
             </Form.Item>
-          </Space>
+          </div>
           <Form.Item
+            className="register-otp-field"
+            layout="vertical"
             label="Mã xác thực"
             required
             validateStatus={errors.verificationCode ? 'error' : ''}
             help={errors.verificationCode?.message}
           >
-            <Space.Compact block>
+            <Space.Compact block className="register-otp-group">
               <Controller
                 name="verificationCode"
                 control={control}
-                render={({ field }) => <Input {...field} size="large" maxLength={6} />}
+                render={({ field }) => (
+                  <Input {...field} className="register-otp-input" size="large" maxLength={6} />
+                )}
               />
               <Button size="large" onClick={() => void sendCode()}>
                 {codeSent ? 'Gửi lại mã' : 'Gửi mã OTP'}

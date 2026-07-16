@@ -139,10 +139,11 @@ export function AppLayout() {
           {menu}
         </Drawer>
       )}
-      <Layout>
+      <Layout className="app-main-layout">
         <Header className="app-header">
-          <Space>
+          <Space className="app-header-context" size={12}>
             <Button
+              className="app-header-menu-toggle"
               type="text"
               aria-label={desktop ? 'Thu gọn thanh điều hướng' : 'Mở thanh điều hướng'}
               icon={
@@ -158,16 +159,17 @@ export function AppLayout() {
               }
               onClick={() => (desktop ? setCollapsed((value) => !value) : setDrawerOpen(true))}
             />
-            <div>
-              <Typography.Text strong>{pageLabel}</Typography.Text>
-              {desktop && (
-                <div style={{ color: '#6a7890', fontSize: 12 }}>{ROLE_LABELS[user.role]}</div>
-              )}
+            <div className="app-header-page">
+              <Typography.Text className="app-header-page-label" strong>
+                {pageLabel}
+              </Typography.Text>
+              {desktop && <div className="app-header-role">{ROLE_LABELS[user.role]}</div>}
             </div>
           </Space>
-          <Space size={16}>
+          <Space className="app-header-actions" size={16}>
             {notificationRoute && (
               <Button
+                className="app-header-notification"
                 type="text"
                 icon={<BellOutlined />}
                 aria-label="Thông báo"
@@ -175,13 +177,13 @@ export function AppLayout() {
               />
             )}
             <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
-              <Button type="text" aria-label="Mở menu tài khoản">
-                <Space>
+              <Button className="app-header-account" type="text" aria-label="Mở menu tài khoản">
+                <Space className="app-header-account-content">
                   <Avatar style={{ background: '#0d477f' }}>{user.fullName.slice(0, 1)}</Avatar>
                   {desktop && (
-                    <div style={{ textAlign: 'left' }}>
-                      <div style={{ fontWeight: 650 }}>{user.fullName}</div>
-                      <div style={{ color: '#758198', fontSize: 12 }}>{user.title}</div>
+                    <div className="app-header-identity">
+                      <div className="app-header-user-name">{user.fullName}</div>
+                      <div className="app-header-user-title">{user.title}</div>
                     </div>
                   )}
                 </Space>

@@ -55,7 +55,13 @@ select {
 }
 
 .app-shell {
+  width: 100%;
+  max-width: 100%;
   min-height: 100vh;
+}
+
+.app-main-layout {
+  min-width: 0;
 }
 
 .app-sider {
@@ -105,22 +111,98 @@ select {
   background: transparent;
 }
 
-.app-header {
+.app-header.ant-layout-header {
   position: sticky;
   z-index: 20;
   top: 0;
   display: flex;
   height: 64px;
+  min-height: 64px;
+  width: 100%;
+  min-width: 0;
+  max-width: 100%;
+  flex: 0 0 64px;
   align-items: center;
   justify-content: space-between;
   padding: 0 24px;
   border-bottom: 1px solid var(--border);
   background: rgba(255, 255, 255, 0.94);
   backdrop-filter: blur(10px);
+  line-height: normal;
+}
+
+.app-header-context {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-header-context > .ant-space-item:last-child {
+  min-width: 0;
+  flex: 1 1 auto;
+}
+
+.app-header-menu-toggle,
+.app-header-notification,
+.app-header-account {
+  flex: 0 0 auto;
+}
+
+.app-header-page {
+  min-width: 0;
+  line-height: 1.25;
+}
+
+.app-header-page-label {
+  display: block;
+  overflow: hidden;
+  max-width: 100%;
+  line-height: 1.3;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.app-header-role {
+  margin-top: 2px;
+  color: #6a7890;
+  font-size: 12px;
+  line-height: 1.2;
+}
+
+.app-header-actions {
+  min-width: max-content;
+  flex: 0 0 auto;
+}
+
+.app-header-account {
+  height: 44px;
+  padding: 4px 8px;
+}
+
+.app-header-account-content {
+  min-width: 0;
+}
+
+.app-header-identity {
+  min-width: 0;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.app-header-user-name {
+  font-weight: 650;
+  line-height: 1.25;
+}
+
+.app-header-user-title {
+  margin-top: 2px;
+  color: #758198;
+  font-size: 12px;
+  line-height: 1.2;
 }
 
 .app-content {
   width: 100%;
+  min-width: 0;
   max-width: 1540px;
   margin: 0 auto;
   padding: 24px;
@@ -262,6 +344,158 @@ select {
   box-shadow: 0 18px 60px rgba(7, 38, 76, 0.15);
 }
 
+.public-brand {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  width: fit-content;
+  border-radius: 6px;
+  color: #06244b;
+  font-size: 16px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-decoration: none;
+}
+
+.public-brand:hover {
+  color: #0d477f;
+}
+
+.public-brand:focus-visible {
+  outline: 3px solid #17679d;
+  outline-offset: 4px;
+}
+
+.public-brand--inverse,
+.public-brand--inverse:hover {
+  color: white;
+}
+
+.public-brand--inverse:focus-visible {
+  outline-color: white;
+}
+
+.public-brand__icon {
+  flex: 0 0 auto;
+  font-size: 24px;
+}
+
+.public-brand__name {
+  display: block;
+}
+
+.auth-home-brand {
+  position: absolute;
+  z-index: 1;
+  top: clamp(24px, 4vw, 48px);
+  left: clamp(28px, 7vw, 96px);
+}
+
+.auth-home-brand .public-brand__icon {
+  font-size: 32px;
+}
+
+.login-form,
+.login-credential-field,
+.login-credential-field .ant-form-item-control,
+.login-credential-field .ant-form-item-control-input,
+.login-credential-field .ant-form-item-control-input-content {
+  min-width: 0;
+  width: 100%;
+}
+
+.login-credential-input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 40px;
+}
+
+.login-form .ant-form-item-row,
+.register-full-field .ant-form-item-row,
+.register-password-field .ant-form-item-row,
+.register-otp-field .ant-form-item-row {
+  display: block;
+  width: 100%;
+}
+
+.login-form .ant-form-item-label,
+.register-full-field .ant-form-item-label,
+.register-password-field .ant-form-item-label,
+.register-otp-field .ant-form-item-label {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  padding: 0 0 8px;
+  text-align: left;
+}
+
+.login-form .ant-form-item-control,
+.register-full-field .ant-form-item-control,
+.register-password-field .ant-form-item-control,
+.register-otp-field .ant-form-item-control {
+  display: block;
+  flex: none;
+  width: 100%;
+  max-width: 100%;
+}
+
+.register-form,
+.register-full-field,
+.register-password-field,
+.register-otp-field,
+.register-full-field .ant-form-item-control-input,
+.register-full-field .ant-form-item-control-input-content,
+.register-password-field .ant-form-item-control-input,
+.register-password-field .ant-form-item-control-input-content,
+.register-otp-field .ant-form-item-control-input,
+.register-otp-field .ant-form-item-control-input-content {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.register-input {
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  height: 40px;
+}
+
+.register-password-row {
+  display: grid;
+  width: 100%;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+  align-items: start;
+}
+
+.register-otp-group {
+  display: flex;
+  width: 100%;
+  max-width: 100%;
+}
+
+.register-otp-group .register-otp-input {
+  min-width: 0;
+  width: 0;
+  height: 40px;
+  flex: 1 1 0;
+}
+
+.register-otp-group .ant-btn {
+  flex: 0 0 auto;
+}
+
+.public-footer-brand .public-brand__icon {
+  font-size: 22px;
+}
+
+.public-footer-note {
+  margin-top: 4px;
+  margin-left: 34px;
+}
+
 .public-header {
   position: sticky;
   z-index: 30;
@@ -355,9 +589,25 @@ select {
 }
 
 @media (max-width: 600px) {
-  .app-header {
+  .app-header.ant-layout-header {
     height: 58px;
+    min-height: 58px;
+    flex-basis: 58px;
     padding: 0 14px;
+  }
+
+  .app-header-context {
+    column-gap: 8px !important;
+  }
+
+  .app-header-actions {
+    column-gap: 6px !important;
+  }
+
+  .app-header-account {
+    width: 40px;
+    height: 40px;
+    padding: 4px;
   }
 
   .app-content {
@@ -378,6 +628,19 @@ select {
 
   .public-header .desktop-nav {
     display: none;
+  }
+
+  .public-brand__name {
+    font-size: 14px;
+  }
+
+  .public-footer-note {
+    margin-left: 0;
+  }
+
+  .register-password-row {
+    grid-template-columns: 1fr;
+    gap: 0;
   }
 }
 
