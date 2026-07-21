@@ -23,8 +23,7 @@ import {
   TeamOutlined,
 } from '@ant-design/icons';
 import type { ReactNode } from 'react';
-import type { Permission, SystemRole, User } from '../../shared/types/domain';
-import { hasPermission } from '../../shared/permissions/authorization';
+import type { Permission, SystemRole } from '../../shared/types/domain';
 
 export type NavigationItem = {
   key: string;
@@ -394,13 +393,8 @@ const navigationByRole: Record<SystemRole, NavigationItem[]> = {
   ],
 };
 
-export function getNavigation(user: User): NavigationItem[] {
-  const filter = (items: NavigationItem[]): NavigationItem[] =>
-    items
-      .filter((item) => !item.permission || hasPermission(user, item.permission))
-      .map((item) => ({ ...item, children: item.children ? filter(item.children) : undefined }))
-      .filter((item) => !item.children || item.children.length > 0);
-  return filter(navigationByRole[user.role]);
+export function getNavigation(role: SystemRole): NavigationItem[] {
+  return navigationByRole[role];
 }
 
 export function flattenNavigation(items: NavigationItem[]): NavigationItem[] {

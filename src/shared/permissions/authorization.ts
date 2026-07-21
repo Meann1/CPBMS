@@ -155,28 +155,23 @@ export const rolePermissions: Record<SystemRole, readonly Permission[]> = {
   ],
 };
 
-export const landingRoutes: Record<SystemRole, string> = {
-  CITIZEN: '/citizen/dashboard',
-  RECEPTION_OFFICER: '/reception/dashboard',
-  APPRAISAL_OFFICER: '/appraisal/dashboard',
-  HEAD_OF_DIVISION: '/division-head/dashboard',
-  COMMUNE_LEADER: '/commune-leader/dashboard',
-  RECORDS_CLERK: '/records/dashboard',
-  MANAGEMENT_OFFICER: '/management/dashboard',
-  SYSTEM_ADMINISTRATOR: '/administration/dashboard',
-};
-
 const isUser = (value: User | SystemRole): value is User => typeof value !== 'string';
 
+type PermissionSubject = Pick<User, 'role'> & Partial<Pick<User, 'permissions' | 'status'>>;
+
 export const hasPermission = (
-  userOrRole: User | SystemRole | null | undefined,
+  userOrRole: PermissionSubject | SystemRole | null | undefined,
   permission: Permission,
 ): boolean => {
   if (!userOrRole) return false;
-  if (isUser(userOrRole) && userOrRole.status !== 'ACTIVE') return false;
-  const role = isUser(userOrRole) ? userOrRole.role : userOrRole;
+  if (typeof userOrRole !== 'string' && userOrRole.status && userOrRole.status !== 'ACTIVE') {
+    return false;
+  }
+  const role = typeof userOrRole === 'string' ? userOrRole : userOrRole.role;
   const effectivePermissions =
-    isUser(userOrRole) && userOrRole.permissions ? userOrRole.permissions : rolePermissions[role];
+    typeof userOrRole !== 'string' && userOrRole.permissions
+      ? userOrRole.permissions
+      : rolePermissions[role];
   return effectivePermissions.includes(permission);
 };
 

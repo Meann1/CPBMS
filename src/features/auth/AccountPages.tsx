@@ -1,94 +1,83 @@
 import { zodResolver } from '@hookform/resolvers/zod';
+import { useQuery } from '@tanstack/react-query';
 import { App, Button, Col, Descriptions, Form, Input, Row, Tag } from 'antd';
 import { Controller, useForm } from 'react-hook-form';
 import { z } from 'zod';
 import { apiClient } from '../../services/api/client';
+import { PageError, PageLoading } from '../../shared/components/AsyncStates';
 import { PageTitle, SurfaceCard } from '../../shared/components/PageElements';
-import type { User } from '../../shared/types/domain';
-import { useAuth } from './AuthContext';
+import { authApi } from './api';
+import { mapBackendRole, roleLabels } from './roles';
 
-const profileSchema = z.object({
-  fullName: z.string().min(2, 'Vui lòng nhập họ và tên.'),
-  email: z.string().email('Email không hợp lệ.'),
-  phone: z.string().regex(/^0\d{9}$/, 'Số điện thoại không hợp lệ.'),
-  address: z.string().min(5, 'Vui lòng nhập địa chỉ.'),
-});
+const profileStatusLabels: Record<string, string> = {
+  ACTIVE: 'Đang hoạt động',
+  VERIFIED: 'Đã xác minh',
+  BANNED: 'Bị khóa',
+  INACTIVE: 'Ngừng hoạt động',
+};
+
+const displayValue = (value: string | null | undefined) => value?.trim() || 'Chưa cập nhật';
 
 export function ProfilePage() {
-  const { user, updateLocalUser } = useAuth();
-  const { message } = App.useApp();
-  const {
-    control,
-    handleSubmit,
-    formState: { errors, isSubmitting },
-  } = useForm<z.infer<typeof profileSchema>>({
-    resolver: zodResolver(profileSchema),
-    values: {
-      fullName: user?.fullName ?? '',
-      email: user?.email ?? '',
-      phone: user?.phone ?? '',
-      address: user?.administrativeArea ?? 'Phường Minh Khai, Hà Nội',
-    },
+  const profileQuery = useQuery({
+    queryKey: ['auth', 'profile'],
+    queryFn: authApi.getProfile,
   });
 
-  if (!user) return null;
+  if (profileQuery.isLoading) return <PageLoading />;
+  if (profileQuery.isError || !profileQuery.data) {
+    return (
+      <PageError
+        description="Không thể tải hồ sơ cá nhân từ hệ thống."
+        onRetry={() => void profileQuery.refetch()}
+      />
+    );
+  }
 
-  const submit = async (values: z.infer<typeof profileSchema>) => {
-    const response = await apiClient.patch<{ user: User }>('/users/me', values);
-    updateLocalUser(response.data.user);
-    message.success('Lưu thông tin thành công.');
-  };
+  const profile = profileQuery.data;
+  const mappedRole = mapBackendRole(profile.role);
+  const roleLabel = mappedRole ? roleLabels[mappedRole] : 'Vai trò chưa được hỗ trợ';
 
   return (
     <>
       <PageTitle
         title="Hồ sơ cá nhân"
-        subtitle="Kiểm tra và cập nhật thông tin liên hệ được phép."
+        subtitle="Thông tin được đồng bộ trực tiếp từ hệ thống Backend."
       />
       <Row gutter={[20, 20]}>
         <Col xs={24} lg={9}>
           <SurfaceCard title="Thông tin tài khoản">
             <Descriptions column={1} size="small">
-              <Descriptions.Item label="Tên đăng nhập">{user.username}</Descriptions.Item>
+              <Descriptions.Item label="Email">{profile.email}</Descriptions.Item>
               <Descriptions.Item label="Vai trò">
-                <Tag color="blue">{user.title ?? user.role}</Tag>
+                <Tag color={mappedRole ? 'blue' : 'orange'}>{roleLabel}</Tag>
               </Descriptions.Item>
               <Descriptions.Item label="Trạng thái">
-                <Tag color="green">Đang hoạt động</Tag>
+                <Tag color={profile.status === 'ACTIVE' ? 'green' : 'default'}>
+                  {profileStatusLabels[profile.status] ?? profile.status}
+                </Tag>
+              </Descriptions.Item>
+              <Descriptions.Item label="Định danh đã xác minh">
+                {profile.nationalIdVerified ? 'Đã xác minh' : 'Chưa xác minh'}
               </Descriptions.Item>
             </Descriptions>
           </SurfaceCard>
         </Col>
         <Col xs={24} lg={15}>
-          <SurfaceCard title="Thông tin liên hệ">
-            <form onSubmit={handleSubmit(submit)}>
-              {(['fullName', 'email', 'phone', 'address'] as const).map((name) => {
-                const labels = {
-                  fullName: 'Họ và tên',
-                  email: 'Email',
-                  phone: 'Số điện thoại',
-                  address: 'Địa chỉ',
-                };
-                return (
-                  <Form.Item
-                    key={name}
-                    label={labels[name]}
-                    required
-                    validateStatus={errors[name] ? 'error' : ''}
-                    help={errors[name]?.message}
-                  >
-                    <Controller
-                      name={name}
-                      control={control}
-                      render={({ field }) => <Input {...field} size="large" />}
-                    />
-                  </Form.Item>
-                );
-              })}
-              <Button type="primary" htmlType="submit" loading={isSubmitting}>
-                Lưu thay đổi
-              </Button>
-            </form>
+          <SurfaceCard title="Thông tin cá nhân">
+            <Descriptions column={{ xs: 1, md: 2 }} bordered size="small">
+              <Descriptions.Item label="Họ và tên">{displayValue(profile.name)}</Descriptions.Item>
+              <Descriptions.Item label="Ngày sinh">{displayValue(profile.dob)}</Descriptions.Item>
+              <Descriptions.Item label="Số điện thoại">
+                {displayValue(profile.phone)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Số định danh">
+                {displayValue(profile.nationalId)}
+              </Descriptions.Item>
+              <Descriptions.Item label="Địa chỉ" span={2}>
+                {displayValue(profile.fullAddress ?? profile.address)}
+              </Descriptions.Item>
+            </Descriptions>
           </SurfaceCard>
         </Col>
       </Row>
@@ -133,7 +122,7 @@ export function ChangePasswordPage() {
     <>
       <PageTitle
         title="Đổi mật khẩu"
-        subtitle="Mật khẩu mới phải tuân thủ chính sách an toàn tài khoản."
+        subtitle="Chức năng này vẫn sử dụng Mock API trong Phase 1."
       />
       <SurfaceCard>
         <form onSubmit={handleSubmit(submit)} style={{ maxWidth: 600 }}>

@@ -54,7 +54,7 @@ export function AppProviders({ children }: { children: ReactNode }) {
       <AntdApp>
         <QueryClientProvider client={queryClient}>
           <BrowserRouter>
-            <AuthProvider>{children}</AuthProvider>
+            <AuthProvider onSessionCleared={() => queryClient.clear()}>{children}</AuthProvider>
           </BrowserRouter>
         </QueryClientProvider>
       </AntdApp>

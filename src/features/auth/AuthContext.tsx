@@ -4,82 +4,132 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
-import { apiClient, SESSION_TOKEN_KEY } from '../../services/api/client';
-import type { User } from '../../shared/types/domain';
-
-type AuthSessionResponse = {
-  user: User;
-  session: { token: string };
-  token?: string;
-};
+import axios from 'axios';
+import { useNavigate } from 'react-router-dom';
+import { clearMockAuthPrincipal, setMockAuthPrincipal } from '../../mocks/authBridge';
+import { setBackendClientEvents } from '../../services/api/backendClient';
+import { authApi } from './api';
+import { UnsupportedBackendRoleError } from './roles';
+import type { AuthStatus, AuthUser } from './types';
 
 type AuthContextValue = {
-  user: User | null;
-  token: string | null;
+  user: AuthUser | null;
+  status: AuthStatus;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (identifier: string, password: string) => Promise<User>;
+  login: (credential: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
-  refreshUser: () => Promise<void>;
-  updateLocalUser: (user: User) => void;
+  restoreSession: () => Promise<void>;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
 
-function readToken() {
-  return localStorage.getItem(SESSION_TOKEN_KEY);
+const legacyAuthStorageKeys = ['commune-policy-beneficiary.session-token', 'commune-demo-token'];
+
+function purgeLegacyAuthStorage(): void {
+  try {
+    for (const storage of [globalThis.localStorage, globalThis.sessionStorage]) {
+      for (const key of legacyAuthStorageKeys) storage.removeItem(key);
+    }
+  } catch {
+    // Storage can be unavailable in restricted browser contexts; Auth does not depend on it.
+  }
 }
 
-export function AuthProvider({ children }: { children: ReactNode }) {
-  const [token, setToken] = useState<string | null>(() => readToken());
-  const [user, setUser] = useState<User | null>(null);
-  const [isLoading, setIsLoading] = useState(true);
+export function AuthProvider({
+  children,
+  onSessionCleared,
+}: {
+  children: ReactNode;
+  onSessionCleared?: () => void;
+}) {
+  const [user, setUser] = useState<AuthUser | null>(null);
+  const [status, setStatus] = useState<AuthStatus>('initializing');
+  const userRef = useRef<AuthUser | null>(null);
+  const navigate = useNavigate();
 
   const clearSession = useCallback(() => {
-    localStorage.removeItem(SESSION_TOKEN_KEY);
-    setToken(null);
+    onSessionCleared?.();
+    clearMockAuthPrincipal();
+    userRef.current = null;
     setUser(null);
+    setStatus('unauthenticated');
+  }, [onSessionCleared]);
+
+  const applyAuthenticatedUser = useCallback((nextUser: AuthUser) => {
+    setMockAuthPrincipal(nextUser.userId, nextUser.role);
+    userRef.current = nextUser;
+    setUser(nextUser);
+    setStatus('authenticated');
   }, []);
 
-  const refreshUser = useCallback(async () => {
-    const currentToken = readToken();
-    if (!currentToken) {
-      setIsLoading(false);
-      return;
-    }
+  const clearUnsupportedBackendSession = useCallback(async () => {
     try {
-      const response = await apiClient.get<AuthSessionResponse>('/auth/session');
-      setUser(response.data.user);
-      setToken(currentToken);
+      await authApi.logout();
     } catch {
-      clearSession();
+      // The local state must still be cleared when the Backend cannot revoke the cookie.
     } finally {
-      setIsLoading(false);
+      clearSession();
     }
   }, [clearSession]);
 
-  useEffect(() => {
-    void refreshUser();
-  }, [refreshUser]);
+  const restoreSession = useCallback(async () => {
+    purgeLegacyAuthStorage();
+    setStatus('initializing');
+    try {
+      const currentUser = await authApi.getCurrentUser();
+      applyAuthenticatedUser(currentUser);
+    } catch (error) {
+      if (error instanceof UnsupportedBackendRoleError) {
+        await clearUnsupportedBackendSession();
+        return;
+      }
+      if (axios.isAxiosError(error) && error.response?.status === 403) {
+        setStatus(userRef.current ? 'authenticated' : 'unauthenticated');
+        return;
+      }
+      clearSession();
+    }
+  }, [applyAuthenticatedUser, clearSession, clearUnsupportedBackendSession]);
 
-  const login = useCallback(async (identifier: string, password: string) => {
-    const response = await apiClient.post<AuthSessionResponse>('/auth/login', {
-      identifier,
-      password,
+  useEffect(() => {
+    const removeEvents = setBackendClientEvents({
+      onSessionExpired: clearSession,
+      onForbidden: () => {
+        navigate('/403', { replace: true });
+      },
     });
-    const sessionToken = response.data.session.token;
-    localStorage.setItem(SESSION_TOKEN_KEY, sessionToken);
-    setToken(sessionToken);
-    setUser(response.data.user);
-    return response.data.user;
-  }, []);
+    return removeEvents;
+  }, [clearSession, navigate]);
+
+  useEffect(() => {
+    void restoreSession();
+  }, [restoreSession]);
+
+  const login = useCallback(
+    async (credential: string, password: string) => {
+      try {
+        const loggedInUser = await authApi.login(credential, password);
+        applyAuthenticatedUser(loggedInUser);
+        return loggedInUser;
+      } catch (error) {
+        clearSession();
+        if (error instanceof UnsupportedBackendRoleError) {
+          await clearUnsupportedBackendSession();
+        }
+        throw error;
+      }
+    },
+    [applyAuthenticatedUser, clearSession, clearUnsupportedBackendSession],
+  );
 
   const logout = useCallback(async () => {
     try {
-      await apiClient.post('/auth/logout');
+      await authApi.logout();
     } finally {
       clearSession();
     }
@@ -88,15 +138,14 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
-      token,
-      isAuthenticated: Boolean(user && token),
-      isLoading,
+      status,
+      isAuthenticated: status === 'authenticated' && Boolean(user),
+      isLoading: status === 'initializing',
       login,
       logout,
-      refreshUser,
-      updateLocalUser: setUser,
+      restoreSession,
     }),
-    [isLoading, login, logout, refreshUser, token, user],
+    [login, logout, restoreSession, status, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

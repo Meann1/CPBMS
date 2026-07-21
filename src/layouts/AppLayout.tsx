@@ -14,20 +14,10 @@ import { useMemo, useState } from 'react';
 import { Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { flattenNavigation, getNavigation, type NavigationItem } from '../app/config/navigation';
 import { useAuth } from '../features/auth/AuthContext';
+import { roleLabels } from '../features/auth/roles';
 import { DemoTools } from '../features/system/DemoTools';
 
 const { Header, Sider, Content } = Layout;
-
-const ROLE_LABELS: Record<string, string> = {
-  CITIZEN: 'Công dân',
-  RECEPTION_OFFICER: 'Cán bộ tiếp nhận',
-  APPRAISAL_OFFICER: 'Cán bộ thẩm định',
-  HEAD_OF_DIVISION: 'Trưởng phòng',
-  COMMUNE_LEADER: 'Lãnh đạo xã',
-  RECORDS_CLERK: 'Văn thư – lưu trữ',
-  MANAGEMENT_OFFICER: 'Cán bộ quản lý',
-  SYSTEM_ADMINISTRATOR: 'Quản trị hệ thống',
-};
 
 const NOTIFICATION_ROUTES: Partial<Record<string, string>> = {
   CITIZEN: '/citizen/notifications',
@@ -72,7 +62,7 @@ export function AppLayout() {
   const [collapsed, setCollapsed] = useState(false);
   const [drawerOpen, setDrawerOpen] = useState(false);
 
-  const navigation = useMemo(() => (user ? getNavigation(user) : []), [user]);
+  const navigation = useMemo(() => (user ? getNavigation(user.role) : []), [user]);
   const flat = useMemo(() => flattenNavigation(navigation), [navigation]);
   const selected =
     flat
@@ -110,7 +100,11 @@ export function AppLayout() {
     onClick: ({ key }) => {
       if (key === 'profile') navigate('/account/profile');
       if (key === 'password') navigate('/account/change-password');
-      if (key === 'logout') void logout().then(() => navigate('/auth/login'));
+      if (key === 'logout') {
+        void logout()
+          .catch(() => undefined)
+          .then(() => navigate('/auth/login'));
+      }
     },
   };
 
@@ -163,7 +157,7 @@ export function AppLayout() {
               <Typography.Text className="app-header-page-label" strong>
                 {pageLabel}
               </Typography.Text>
-              {desktop && <div className="app-header-role">{ROLE_LABELS[user.role]}</div>}
+              {desktop && <div className="app-header-role">{roleLabels[user.role]}</div>}
             </div>
           </Space>
           <Space className="app-header-actions" size={16}>
@@ -179,11 +173,13 @@ export function AppLayout() {
             <Dropdown menu={userMenu} placement="bottomRight" trigger={['click']}>
               <Button className="app-header-account" type="text" aria-label="Mở menu tài khoản">
                 <Space className="app-header-account-content">
-                  <Avatar style={{ background: '#0d477f' }}>{user.fullName.slice(0, 1)}</Avatar>
+                  <Avatar style={{ background: '#0d477f' }}>
+                    {(user.name || user.email).slice(0, 1).toLocaleUpperCase('vi')}
+                  </Avatar>
                   {desktop && (
                     <div className="app-header-identity">
-                      <div className="app-header-user-name">{user.fullName}</div>
-                      <div className="app-header-user-title">{user.title}</div>
+                      <div className="app-header-user-name">{user.name || user.email}</div>
+                      <div className="app-header-user-title">{roleLabels[user.role]}</div>
                     </div>
                   )}
                 </Space>

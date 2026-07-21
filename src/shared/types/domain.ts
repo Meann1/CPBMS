@@ -139,13 +139,6 @@ export interface User {
   updatedAt: string;
 }
 
-export interface AuthSession {
-  token: string;
-  userId: string;
-  createdAt: string;
-  expiresAt: string;
-}
-
 export const PUBLIC_APPLICATION_STATUSES = [
   'DRAFT',
   'SUBMITTED',
@@ -594,7 +587,6 @@ export type MockScenario =
 export interface MockDatabase {
   schemaVersion: number;
   scenario: MockScenario;
-  session: AuthSession | null;
   users: User[];
   policies: Policy[];
   benefitRules: BenefitRule[];

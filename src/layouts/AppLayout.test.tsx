@@ -1,16 +1,16 @@
 import { App as AntdApp, Button, ConfigProvider } from 'antd';
 import { cleanup, render, screen, within } from '@testing-library/react';
+import { http, HttpResponse } from 'msw';
 import { setupServer } from 'msw/node';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import { AuthProvider } from '../features/auth/AuthContext';
-import { demoUsers } from '../mocks/data/seed';
-import { handlers } from '../mocks/handlers';
-import { mockStore } from '../mocks/store/mockStore';
-import { SESSION_TOKEN_KEY } from '../services/api/client';
+import { roleLabels, roleLandingRoutes } from '../features/auth/roles';
+import { clearMockAuthPrincipal } from '../mocks/authBridge';
+import { BACKEND_API_BASE_URL } from '../services/api/backendClient';
 import { PageTitle } from '../shared/components/PageElements';
-import type { AuthSession, SystemRole } from '../shared/types/domain';
+import type { SystemRole } from '../shared/types/domain';
 import '../styles/app.css';
 import { AppLayout } from './AppLayout';
 
@@ -29,16 +29,66 @@ vi.mock('antd', async (importOriginal) => {
   };
 });
 
-const server = setupServer(...handlers);
+const server = setupServer();
 
-const accounts: Array<{ username: string; role: SystemRole; landing: string }> = [
-  { username: 'citizen', role: 'CITIZEN', landing: '/citizen/dashboard' },
-  { username: 'reception', role: 'RECEPTION_OFFICER', landing: '/reception/dashboard' },
-  { username: 'appraisal', role: 'APPRAISAL_OFFICER', landing: '/appraisal/dashboard' },
-  { username: 'head', role: 'HEAD_OF_DIVISION', landing: '/division-head/dashboard' },
-  { username: 'leader', role: 'COMMUNE_LEADER', landing: '/commune-leader/dashboard' },
-  { username: 'management', role: 'MANAGEMENT_OFFICER', landing: '/management/dashboard' },
-  { username: 'admin', role: 'SYSTEM_ADMINISTRATOR', landing: '/administration/dashboard' },
+interface LayoutAccount {
+  backendRole: string;
+  role: SystemRole;
+  landing: string;
+  name: string;
+  email: string;
+}
+
+const accounts: LayoutAccount[] = [
+  {
+    backendRole: 'Citizen',
+    role: 'CITIZEN',
+    landing: roleLandingRoutes.CITIZEN,
+    name: 'Nguyễn An',
+    email: 'citizen@example.test',
+  },
+  {
+    backendRole: 'Reception',
+    role: 'RECEPTION_OFFICER',
+    landing: roleLandingRoutes.RECEPTION_OFFICER,
+    name: 'Trần Bình',
+    email: 'reception@example.test',
+  },
+  {
+    backendRole: 'Appraisal',
+    role: 'APPRAISAL_OFFICER',
+    landing: roleLandingRoutes.APPRAISAL_OFFICER,
+    name: 'Lê Minh',
+    email: 'appraisal@example.test',
+  },
+  {
+    backendRole: 'Head',
+    role: 'HEAD_OF_DIVISION',
+    landing: roleLandingRoutes.HEAD_OF_DIVISION,
+    name: 'Phạm Hà',
+    email: 'head@example.test',
+  },
+  {
+    backendRole: 'Leader',
+    role: 'COMMUNE_LEADER',
+    landing: roleLandingRoutes.COMMUNE_LEADER,
+    name: 'Đỗ Lan',
+    email: 'leader@example.test',
+  },
+  {
+    backendRole: 'Management',
+    role: 'MANAGEMENT_OFFICER',
+    landing: roleLandingRoutes.MANAGEMENT_OFFICER,
+    name: 'Bùi Quản lý',
+    email: 'management@example.test',
+  },
+  {
+    backendRole: 'Admin',
+    role: 'SYSTEM_ADMINISTRATOR',
+    landing: roleLandingRoutes.SYSTEM_ADMINISTRATOR,
+    name: 'Vũ Quản trị',
+    email: 'admin@example.test',
+  },
 ];
 
 const rolesWithNotifications: SystemRole[] = [
@@ -50,35 +100,34 @@ const rolesWithNotifications: SystemRole[] = [
   'MANAGEMENT_OFFICER',
 ];
 
-function seedSession(username: string) {
-  const user = demoUsers.find((candidate) => candidate.username === username);
-  if (!user) throw new Error(`Không tìm thấy tài khoản demo ${username}.`);
+function renderLanding(account: LayoutAccount) {
+  server.use(
+    http.get(`${BACKEND_API_BASE_URL}/auth/me`, () =>
+      HttpResponse.json({
+        code: 200,
+        message: 'OK',
+        data: {
+          userId: `layout-${account.role.toLocaleLowerCase()}`,
+          email: account.email,
+          name: account.name,
+          role: account.backendRole,
+        },
+      }),
+    ),
+  );
 
-  const session: AuthSession = {
-    token: `layout-test-${user.id}`,
-    userId: user.id,
-    createdAt: new Date().toISOString(),
-    expiresAt: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-  };
-  mockStore.setSession(session);
-  localStorage.setItem(SESSION_TOKEN_KEY, session.token);
-  return user;
-}
-
-function renderLanding(username: string, landing: string) {
-  const user = seedSession(username);
   const result = render(
     <ConfigProvider>
       <AntdApp>
-        <MemoryRouter initialEntries={[landing]}>
+        <MemoryRouter initialEntries={[account.landing]}>
           <AuthProvider>
             <Routes>
               <Route element={<AppLayout />}>
                 <Route
-                  path={landing}
+                  path={account.landing}
                   element={
                     <PageTitle
-                      title={`Trang tổng quan ${user.role}`}
+                      title={`Trang tổng quan ${account.role}`}
                       extra={<Button type="primary">Thao tác nghiệp vụ</Button>}
                     />
                   }
@@ -90,20 +139,22 @@ function renderLanding(username: string, landing: string) {
       </AntdApp>
     </ConfigProvider>,
   );
-  return { ...result, user };
+  return result;
 }
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
 
 beforeEach(() => {
   localStorage.clear();
-  mockStore.reset();
+  sessionStorage.clear();
+  clearMockAuthPrincipal();
   breakpointState.current = { lg: true };
 });
 
 afterEach(() => {
   cleanup();
   server.resetHandlers();
+  clearMockAuthPrincipal();
 });
 
 afterAll(() => server.close());
@@ -111,8 +162,9 @@ afterAll(() => server.close());
 describe('AppLayout shared authenticated header', () => {
   it.each(accounts)(
     'giữ header và nội dung landing của $role trong cùng layout dùng chung',
-    async ({ username, role, landing }) => {
-      const { container, user } = renderLanding(username, landing);
+    async (account) => {
+      const { role, name } = account;
+      const { container } = renderLanding(account);
       const header = await screen.findByRole('banner');
       const headerScope = within(header);
       const content = container.querySelector('.app-content');
@@ -120,8 +172,9 @@ describe('AppLayout shared authenticated header', () => {
       expect(header).toHaveClass('app-header');
       expect(headerScope.getByRole('button', { name: 'Thu gọn thanh điều hướng' })).toBeVisible();
       expect(headerScope.getByRole('button', { name: 'Mở menu tài khoản' })).toBeVisible();
-      expect(headerScope.getByText(user.fullName)).toBeVisible();
-      expect(header.querySelector('.app-header-user-title')).toHaveTextContent(user.title);
+      expect(headerScope.getByText(name)).toBeVisible();
+      expect(header.querySelector('.app-header-user-title')).toHaveTextContent(roleLabels[role]);
+      expect(header.querySelector('.app-header-role')).toHaveTextContent(roleLabels[role]);
       if (rolesWithNotifications.includes(role)) {
         expect(headerScope.getByRole('button', { name: 'Thông báo' })).toBeVisible();
       } else {
@@ -153,7 +206,9 @@ describe('AppLayout shared authenticated header', () => {
   ])('giữ các điều khiển chính trong header responsive ở $label', async ({ width }) => {
     Object.defineProperty(window, 'innerWidth', { configurable: true, value: width });
     breakpointState.current = { lg: false };
-    const { container } = renderLanding('management', '/management/dashboard');
+    const managementAccount = accounts.find((account) => account.role === 'MANAGEMENT_OFFICER');
+    if (!managementAccount) throw new Error('Missing Management layout test account.');
+    const { container } = renderLanding(managementAccount);
     const header = await screen.findByRole('banner');
     const headerScope = within(header);
 

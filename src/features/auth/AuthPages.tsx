@@ -8,46 +8,46 @@ import {
   UserOutlined,
 } from '@ant-design/icons';
 import { zodResolver } from '@hookform/resolvers/zod';
-import {
-  App,
-  Button,
-  Card,
-  Checkbox,
-  Divider,
-  Form,
-  Input,
-  Select,
-  Space,
-  Steps,
-  Typography,
-} from 'antd';
+import axios from 'axios';
+import { App, Button, Card, Checkbox, Divider, Form, Input, Space, Steps, Typography } from 'antd';
 import { Controller, useForm } from 'react-hook-form';
 import { Link, Navigate, useLocation, useNavigate } from 'react-router-dom';
 import { useState, type ReactNode } from 'react';
 import { z } from 'zod';
 import { apiClient } from '../../services/api/client';
 import { PublicBrandLink } from '../../shared/components/PublicBrandLink';
-import { landingRoutes } from '../../shared/permissions/authorization';
 import { useAuth } from './AuthContext';
+import { roleLandingRoutes, UnsupportedBackendRoleError } from './roles';
 
 const loginSchema = z.object({
-  identifier: z.string().min(1, 'Vui lòng nhập tên đăng nhập.'),
+  credential: z.string().min(1, 'Vui lòng nhập email hoặc số điện thoại.'),
   password: z.string().min(1, 'Vui lòng nhập mật khẩu.'),
   remember: z.boolean().optional(),
 });
 
 type LoginValues = z.infer<typeof loginSchema>;
 
-const demoAccounts = [
-  { value: 'citizen', label: 'Công dân' },
-  { value: 'reception', label: 'Cán bộ tiếp nhận' },
-  { value: 'appraisal', label: 'Cán bộ thẩm định' },
-  { value: 'head', label: 'Trưởng phòng' },
-  { value: 'leader', label: 'Lãnh đạo xã' },
-  { value: 'records', label: 'Văn thư – lưu trữ' },
-  { value: 'management', label: 'Cán bộ quản lý' },
-  { value: 'admin', label: 'Quản trị hệ thống' },
-];
+function loginErrorMessage(error: unknown): string {
+  if (error instanceof UnsupportedBackendRoleError) return error.message;
+  if (!axios.isAxiosError(error)) return 'Không thể kết nối đến hệ thống. Vui lòng thử lại.';
+  if (error.response?.status === 400) {
+    return 'Dữ liệu đăng nhập không hợp lệ. Vui lòng kiểm tra lại.';
+  }
+  if (error.response?.status === 401) return 'Tài khoản hoặc mật khẩu không chính xác.';
+  if (!error.response || error.response.status >= 500) {
+    return 'Không thể kết nối đến hệ thống. Vui lòng thử lại.';
+  }
+  if (error.response.status === 423) {
+    return 'Tài khoản đang tạm khóa. Vui lòng thử lại sau.';
+  }
+  if (error.response.status === 429) {
+    return 'Bạn đã thử đăng nhập quá nhiều lần. Vui lòng thử lại sau.';
+  }
+  if (error.response.status === 403) {
+    return 'Tài khoản không hoạt động hoặc đã bị cấm.';
+  }
+  return 'Đăng nhập không thành công. Vui lòng thử lại.';
+}
 
 function AuthShell({
   children,
@@ -93,34 +93,31 @@ function AuthShell({
 }
 
 export function LoginPage() {
-  const { login, isAuthenticated, user } = useAuth();
+  const { login, isAuthenticated, isLoading, user } = useAuth();
   const navigate = useNavigate();
   const location = useLocation();
   const { message } = App.useApp();
   const {
     control,
     handleSubmit,
-    setValue,
     formState: { errors, isSubmitting },
   } = useForm<LoginValues>({
     resolver: zodResolver(loginSchema),
-    defaultValues: { identifier: '', password: '', remember: false },
+    defaultValues: { credential: '', password: '', remember: false },
   });
 
   if (isAuthenticated && user) {
-    return <Navigate to={landingRoutes[user.role]} replace />;
+    return <Navigate to={roleLandingRoutes[user.role]} replace />;
   }
 
   const submit = async (values: LoginValues) => {
     try {
-      const loggedInUser = await login(values.identifier, values.password);
+      const loggedInUser = await login(values.credential, values.password);
       message.success('Đăng nhập thành công.');
       const from = (location.state as { from?: string } | null)?.from;
-      navigate(from ?? landingRoutes[loggedInUser.role], { replace: true });
-    } catch (error: any) {
-      message.error(
-        error?.response?.data?.message ?? 'Tên đăng nhập hoặc mật khẩu không chính xác.',
-      );
+      navigate(from ?? roleLandingRoutes[loggedInUser.role], { replace: true });
+    } catch (error: unknown) {
+      message.error(loginErrorMessage(error));
     }
   };
 
@@ -131,29 +128,17 @@ export function LoginPage() {
         <Typography.Paragraph type="secondary">
           Nhập thông tin tài khoản để tiếp tục vào đúng không gian nghiệp vụ.
         </Typography.Paragraph>
-        {import.meta.env.DEV && (
-          <Form.Item label="Chọn nhanh tài khoản demo">
-            <Select
-              options={demoAccounts}
-              placeholder="Chọn vai trò để điền tài khoản"
-              onChange={(identifier) => {
-                setValue('identifier', identifier);
-                setValue('password', 'Demo@123');
-              }}
-            />
-          </Form.Item>
-        )}
         <form className="login-form" onSubmit={handleSubmit(submit)} noValidate>
           <Form.Item
             className="login-credential-field"
             layout="vertical"
-            label="Tên đăng nhập, số điện thoại hoặc email"
-            validateStatus={errors.identifier ? 'error' : ''}
-            help={errors.identifier?.message}
+            label="Số điện thoại hoặc email"
+            validateStatus={errors.credential ? 'error' : ''}
+            help={errors.credential?.message}
             required
           >
             <Controller
-              name="identifier"
+              name="credential"
               control={control}
               render={({ field }) => (
                 <Input
@@ -200,7 +185,14 @@ export function LoginPage() {
             />
             <Link to="/auth/forgot-password">Quên mật khẩu?</Link>
           </Space>
-          <Button type="primary" htmlType="submit" size="large" block loading={isSubmitting}>
+          <Button
+            type="primary"
+            htmlType="submit"
+            size="large"
+            block
+            loading={isSubmitting}
+            disabled={isLoading || isSubmitting}
+          >
             Đăng nhập
           </Button>
         </form>
