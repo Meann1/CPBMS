@@ -8,6 +8,8 @@ import type {
   InboundReceipt,
   ItemAllocationPlan,
   ItemDistribution,
+  PaginatedResponse,
+  Policy,
   User,
 } from '../shared/types/domain';
 import {
@@ -66,6 +68,16 @@ beforeEach(() => {
 });
 
 describe('mock authentication and API authorization', () => {
+  it('allows anonymous users to read active published policies', async () => {
+    const result = await request<PaginatedResponse<Policy>>('/api/policies');
+
+    expect(result.response.status).toBe(200);
+    expect(result.payload.data.length).toBeGreaterThan(0);
+    expect(
+      result.payload.data.every((policy) => policy.status === 'ACTIVE' && policy.published),
+    ).toBe(true);
+  });
+
   it('uses the in-memory principal and supports a Backend user id that differs from mock fixtures', async () => {
     const anonymous = await request<ApiErrorResponse>('/api/beneficiaries');
     expect(anonymous.response.status).toBe(401);
