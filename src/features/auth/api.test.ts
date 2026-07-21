@@ -101,6 +101,80 @@ describe('authApi Backend contract', () => {
     expect(profile).toMatchObject({ userId: 'backend-user-1', role: 'Citizen' });
   });
 
+  it('đọc danh mục tỉnh và phường từ đúng endpoint Backend', async () => {
+    let wardProvinceCode = '';
+    server.use(
+      http.get(`${BACKEND_API_BASE_URL}/provinces`, ({ request }) => {
+        expect(request.headers.get('authorization')).toBeNull();
+        return HttpResponse.json({
+          code: 200,
+          message: 'Success',
+          data: [
+            { code: '01', name: 'Hà Nội' },
+            { code: '48', name: 'Đà Nẵng' },
+          ],
+        });
+      }),
+      http.get(`${BACKEND_API_BASE_URL}/provinces/:provinceCode/wards`, ({ params, request }) => {
+        wardProvinceCode = String(params.provinceCode);
+        expect(request.headers.get('authorization')).toBeNull();
+        return HttpResponse.json({
+          code: 200,
+          message: 'Success',
+          data: [{ code: '20194', name: 'Phường Hải Châu' }],
+        });
+      }),
+    );
+
+    await expect(authApi.getProvinces()).resolves.toEqual([
+      { code: '01', name: 'Hà Nội' },
+      { code: '48', name: 'Đà Nẵng' },
+    ]);
+    await expect(authApi.getWards('48')).resolves.toEqual([
+      { code: '20194', name: 'Phường Hải Châu' },
+    ]);
+    expect(wardProvinceCode).toBe('48');
+  });
+
+  it('cập nhật profile qua PUT /users/profile mà không tạo Bearer header', async () => {
+    const payload = {
+      name: 'Người dùng đã cập nhật',
+      dob: '1995-05-20',
+      phone: '0901234567',
+      provinceCode: '01',
+      provinceName: 'Hà Nội',
+      wardCode: '00001',
+      wardName: 'Phường Ba Đình',
+      specificAddress: 'Số 1 đường thử nghiệm',
+    };
+
+    server.use(
+      http.put(`${BACKEND_API_BASE_URL}/users/profile`, async ({ request }) => {
+        expect(request.headers.get('authorization')).toBeNull();
+        expect(await request.json()).toEqual(payload);
+        return HttpResponse.json({
+          code: 200,
+          message: 'Profile updated successfully',
+          data: {
+            userId: 'backend-user-1',
+            ...payload,
+            email: 'person@example.test',
+            fullAddress: 'Số 1 đường thử nghiệm, Phường Ba Đình, Hà Nội',
+            status: 'ACTIVE',
+            role: 'Citizen',
+            nationalIdVerified: false,
+          },
+        });
+      }),
+    );
+
+    await expect(authApi.updateProfile(payload)).resolves.toMatchObject({
+      userId: 'backend-user-1',
+      name: 'Người dùng đã cập nhật',
+      fullAddress: 'Số 1 đường thử nghiệm, Phường Ba Đình, Hà Nội',
+    });
+  });
+
   it('logout dùng POST /auth/logout', async () => {
     let method = '';
     server.use(

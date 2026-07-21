@@ -1,6 +1,8 @@
+import type { DefaultBodyType, StrictRequest } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { BACKEND_API_BASE_URL } from '../services/api/backendClient';
 import type {
   ApiErrorResponse,
   Application,
@@ -8,6 +10,8 @@ import type {
   InboundReceipt,
   ItemAllocationPlan,
   ItemDistribution,
+  PaginatedResponse,
+  Policy,
   User,
 } from '../shared/types/domain';
 import {
@@ -65,7 +69,40 @@ beforeEach(() => {
   clearMockAuthPrincipal();
 });
 
+describe('hybrid MSW Backend passthrough', () => {
+  it.each([
+    ['PUT', '/users/profile'],
+    ['GET', '/provinces'],
+    ['GET', '/provinces/01/wards'],
+  ] as const)('bypass đúng %s %s tới Backend thật', async (method, path) => {
+    const url = `${BACKEND_API_BASE_URL}${path}`;
+    const request = new Request(url, { method }) as StrictRequest<DefaultBodyType>;
+    let handler: (typeof handlers)[number] | undefined;
+    for (const candidate of handlers) {
+      if (await candidate.test({ request })) {
+        handler = candidate;
+        break;
+      }
+    }
+    expect(handler).toBeDefined();
+
+    const result = await handler?.run({ request, requestId: `${method}-${path}-passthrough-test` });
+
+    expect(result?.response?.headers.get('x-msw-intention')).toBe('passthrough');
+  });
+});
+
 describe('mock authentication and API authorization', () => {
+  it('allows anonymous users to read active published policies', async () => {
+    const result = await request<PaginatedResponse<Policy>>('/api/policies');
+
+    expect(result.response.status).toBe(200);
+    expect(result.payload.data.length).toBeGreaterThan(0);
+    expect(
+      result.payload.data.every((policy) => policy.status === 'ACTIVE' && policy.published),
+    ).toBe(true);
+  });
+
   it('uses the in-memory principal and supports a Backend user id that differs from mock fixtures', async () => {
     const anonymous = await request<ApiErrorResponse>('/api/beneficiaries');
     expect(anonymous.response.status).toBe(401);

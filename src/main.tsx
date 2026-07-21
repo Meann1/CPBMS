@@ -2,10 +2,11 @@ import { StrictMode } from 'react';
 import { createRoot } from 'react-dom/client';
 import App from './App';
 import { AppProviders } from './app/providers/AppProviders';
+import { MOCK_API_ENABLED } from './services/api/apiConfig';
 import './styles/app.css';
 
 async function enableMockApi() {
-  if (String(import.meta.env.VITE_ENABLE_MOCK_API ?? 'true').toLowerCase() !== 'true') return;
+  if (!MOCK_API_ENABLED) return;
   const { startMockWorker } = await import('./mocks/browser');
   await startMockWorker();
 }

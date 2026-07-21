@@ -43,4 +43,23 @@ export interface UserProfileDto {
   gender?: boolean | null;
 }
 
+export interface UpdateUserProfileDto {
+  name?: string;
+  nationalId?: string;
+  dob?: string;
+  email?: string;
+  phone?: string;
+  provinceCode?: string;
+  provinceName?: string;
+  wardCode?: string;
+  wardName?: string;
+  specificAddress?: string;
+  gender?: boolean;
+}
+
+export interface AdministrativeUnitDto {
+  code: string;
+  name: string;
+}
+
 export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';

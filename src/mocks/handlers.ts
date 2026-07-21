@@ -1,6 +1,7 @@
 import { delay, http, HttpResponse, passthrough } from 'msw';
 
 import { MESSAGES } from '../shared/constants/messages';
+import { MOCK_API_BASE_URL } from '../services/api/apiConfig';
 import { BACKEND_API_BASE_URL } from '../services/api/backendClient';
 import {
   canAccessApplicationQueue,
@@ -31,7 +32,7 @@ import { DEMO_PASSWORD } from './data/seed';
 import { getMockAuthPrincipal } from './authBridge';
 import { mockStore } from './store/mockStore';
 
-const API = '/api';
+const API = MOCK_API_BASE_URL;
 const DEFAULT_DELAY_MS = 180;
 const OCR_DELAY_MS = 650;
 
@@ -47,6 +48,9 @@ const backendPassthroughHandlers = [
   http.post(`${BACKEND_API_BASE_URL}/auth/refresh`, () => passthrough()),
   http.post(`${BACKEND_API_BASE_URL}/auth/logout`, () => passthrough()),
   http.get(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
+  http.put(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/provinces`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/provinces/:provinceCode/wards`, () => passthrough()),
 ];
 
 const apiError = (
