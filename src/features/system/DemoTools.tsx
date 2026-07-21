@@ -53,7 +53,7 @@ export function DemoTools() {
       onOk: async () => {
         setBusy(true);
         try {
-          await logout();
+          await logout().catch(() => undefined);
           await apiClient.post('/mock/reset');
           navigate('/auth/login', { replace: true });
           window.location.reload();

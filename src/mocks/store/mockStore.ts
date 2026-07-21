@@ -1,4 +1,4 @@
-import type { AuthSession, MockDatabase, MockScenario, User } from '../../shared/types/domain';
+import type { MockDatabase, MockScenario } from '../../shared/types/domain';
 import { createSeedDatabase, SEED_SCHEMA_VERSION } from '../data/seed';
 
 export const MOCK_STORE_STORAGE_KEY = 'commune-policy-beneficiary.mock-store.v1';
@@ -21,8 +21,11 @@ const loadPersistedState = (storage?: Storage): MockDatabase => {
   try {
     const serialized = storage.getItem(MOCK_STORE_STORAGE_KEY);
     if (!serialized) return createSeedDatabase();
-    const parsed = JSON.parse(serialized) as MockDatabase;
-    if (parsed.schemaVersion !== SEED_SCHEMA_VERSION) return createSeedDatabase();
+    const parsed = JSON.parse(serialized) as MockDatabase & { session?: unknown };
+    if ('session' in parsed || parsed.schemaVersion !== SEED_SCHEMA_VERSION) {
+      storage.removeItem(MOCK_STORE_STORAGE_KEY);
+      return createSeedDatabase();
+    }
     return parsed;
   } catch {
     return createSeedDatabase();
@@ -35,8 +38,6 @@ export interface MockStore {
   update: (updater: StateUpdater) => MockDatabase;
   reset: () => MockDatabase;
   setScenario: (scenario: MockScenario) => MockDatabase;
-  setSession: (session: AuthSession | null) => MockDatabase;
-  getCurrentUser: () => User | undefined;
   subscribe: (listener: Listener) => () => void;
 }
 
@@ -89,15 +90,6 @@ export const createMockStore = (storage = getBrowserStorage()): MockStore => {
       update((draft) => {
         draft.scenario = scenario;
       }),
-    setSession: (session) =>
-      update((draft) => {
-        draft.session = session;
-      }),
-    getCurrentUser: () => {
-      if (!state.session || new Date(state.session.expiresAt).getTime() <= Date.now())
-        return undefined;
-      return clone(state.users.find((user) => user.id === state.session?.userId));
-    },
     subscribe: (listener) => {
       listeners.add(listener);
       return () => listeners.delete(listener);
@@ -108,8 +100,8 @@ export const createMockStore = (storage = getBrowserStorage()): MockStore => {
     window.addEventListener('storage', (event) => {
       if (event.key !== MOCK_STORE_STORAGE_KEY || !event.newValue) return;
       try {
-        const next = JSON.parse(event.newValue) as MockDatabase;
-        if (next.schemaVersion === SEED_SCHEMA_VERSION) {
+        const next = JSON.parse(event.newValue) as MockDatabase & { session?: unknown };
+        if (next.schemaVersion === SEED_SCHEMA_VERSION && !('session' in next)) {
           state = next;
           notify();
         }

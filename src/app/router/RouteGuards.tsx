@@ -7,10 +7,10 @@ import type { Permission, SystemRole } from '../../shared/types/domain';
 
 export function ProtectedRoute({
   roles,
-  permission,
   children,
 }: {
   roles?: SystemRole[];
+  // Retained as route metadata while Phase 1 delegates real rights checks to the Backend.
   permission?: Permission;
   children?: ReactNode;
 }) {
@@ -28,10 +28,10 @@ export function ProtectedRoute({
   }
 
   if (!isAuthenticated || !user) {
-    return <Navigate to="/401" state={{ from: location.pathname }} replace />;
+    return <Navigate to="/auth/login" state={{ from: location.pathname }} replace />;
   }
 
-  if ((roles && !roles.includes(user.role)) || (permission && !hasPermission(user, permission))) {
+  if (roles && !roles.includes(user.role)) {
     return <Navigate to="/403" replace />;
   }
 

@@ -1,6 +1,7 @@
-import { delay, http, HttpResponse } from 'msw';
+import { delay, http, HttpResponse, passthrough } from 'msw';
 
 import { MESSAGES } from '../shared/constants/messages';
+import { BACKEND_API_BASE_URL } from '../services/api/backendClient';
 import {
   canAccessApplicationQueue,
   hasPermission,
@@ -27,6 +28,7 @@ import {
   type User,
 } from '../shared/types/domain';
 import { DEMO_PASSWORD } from './data/seed';
+import { getMockAuthPrincipal } from './authBridge';
 import { mockStore } from './store/mockStore';
 
 const API = '/api';
@@ -39,6 +41,14 @@ const createId = (prefix: string) =>
 
 const wait = (milliseconds = DEFAULT_DELAY_MS) => delay(milliseconds);
 
+const backendPassthroughHandlers = [
+  http.post(`${BACKEND_API_BASE_URL}/auth/login`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/auth/me`, () => passthrough()),
+  http.post(`${BACKEND_API_BASE_URL}/auth/refresh`, () => passthrough()),
+  http.post(`${BACKEND_API_BASE_URL}/auth/logout`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
+];
+
 const apiError = (
   status: number,
   code: string,
@@ -47,17 +57,16 @@ const apiError = (
   fieldErrors?: Record<string, string>,
 ) => HttpResponse.json<ApiErrorResponse>({ code, message, messageId, fieldErrors }, { status });
 
-const getToken = (request: Request) => {
-  const value = request.headers.get('authorization');
-  return value?.startsWith('Bearer ') ? value.slice(7) : undefined;
-};
-
-const getOptionalUser = (request: Request): User | undefined => {
+const getOptionalUser = (): User | undefined => {
   const state = mockStore.getState();
-  const token = getToken(request);
-  if (!token || !state.session || token !== state.session.token) return undefined;
-  if (new Date(state.session.expiresAt).getTime() <= Date.now()) return undefined;
-  return state.users.find((user) => user.id === state.session?.userId && user.status === 'ACTIVE');
+  const principal = getMockAuthPrincipal();
+  if (!principal?.authenticated) return undefined;
+  return (
+    state.users.find(
+      (user) =>
+        user.id === principal.userId && user.role === principal.role && user.status === 'ACTIVE',
+    ) ?? state.users.find((user) => user.role === principal.role && user.status === 'ACTIVE')
+  );
 };
 
 type AuthResult = { user: User; response?: never } | { user?: never; response: Response };
@@ -67,7 +76,7 @@ const requireUser = (request: Request, permission?: Permission): AuthResult => {
   if (state.scenario === 'server-error') {
     return { response: apiError(500, 'SERVER_ERROR', MESSAGES['MSG-75'], 'MSG-75') };
   }
-  const user = getOptionalUser(request);
+  const user = getOptionalUser();
   if (!user) return { response: apiError(401, 'AUTH_REQUIRED', 'Vui lòng đăng nhập để tiếp tục.') };
   if (state.scenario === 'forbidden' || (permission && !hasPermission(user, permission))) {
     return { response: apiError(403, 'FORBIDDEN', MESSAGES['MSG-03'], 'MSG-03') };
@@ -201,84 +210,6 @@ const buildDashboard = (state: MockDatabase, user: User): DashboardSummary => {
 };
 
 const authHandlers = [
-  http.post(`${API}/auth/login`, async ({ request }) => {
-    await wait();
-    const state = mockStore.getState();
-    if (state.scenario === 'server-error')
-      return apiError(500, 'SERVER_ERROR', MESSAGES['MSG-75'], 'MSG-75');
-    const body = await parseJson<{ username?: string; identifier?: string; password?: string }>(
-      request,
-    );
-    const submittedIdentifier = body.identifier ?? body.username;
-    const user = state.users.find((candidate) =>
-      [candidate.username, candidate.email, candidate.phone].some(
-        (identifier) => identifier === submittedIdentifier,
-      ),
-    );
-    if (!user || body.password !== DEMO_PASSWORD) {
-      if (user) {
-        mockStore.update((draft) => {
-          const record = draft.users.find((candidate) => candidate.id === user.id);
-          if (record) record.failedLoginAttempts += 1;
-        });
-      }
-      return apiError(401, 'INVALID_CREDENTIALS', MESSAGES['MSG-10'], 'MSG-10');
-    }
-    if (user.status !== 'ACTIVE')
-      return apiError(403, 'ACCOUNT_INACTIVE', MESSAGES['MSG-11'], 'MSG-11');
-    const createdAt = nowIso();
-    const session = {
-      token: `demo-session-${user.id}-${Date.now()}`,
-      userId: user.id,
-      createdAt,
-      expiresAt: new Date(Date.now() + 8 * 60 * 60 * 1000).toISOString(),
-    };
-    mockStore.update((draft) => {
-      draft.session = session;
-      const record = draft.users.find((candidate) => candidate.id === user.id);
-      if (record) record.failedLoginAttempts = 0;
-      addAudit(draft, user, 'LOGIN', 'Session', session.token, 'Đăng nhập tài khoản demo.');
-    });
-    const authenticatedUser = {
-      ...user,
-      permissions: user.permissions ?? rolePermissions[user.role],
-    };
-    return HttpResponse.json({
-      token: session.token,
-      user: authenticatedUser,
-      session,
-      message: MESSAGES['MSG-09'],
-    });
-  }),
-  http.get(`${API}/auth/session`, async ({ request }) => {
-    await wait(80);
-    const auth = requireUser(request);
-    if (auth.response) return auth.response;
-    return HttpResponse.json({ user: auth.user, session: mockStore.getState().session });
-  }),
-  http.get(`${API}/auth/me`, async ({ request }) => {
-    await wait(80);
-    const auth = requireUser(request);
-    if (auth.response) return auth.response;
-    return HttpResponse.json({ user: auth.user, session: mockStore.getState().session });
-  }),
-  http.post(`${API}/auth/logout`, async ({ request }) => {
-    await wait(80);
-    const user = getOptionalUser(request);
-    mockStore.update((draft) => {
-      if (user)
-        addAudit(
-          draft,
-          user,
-          'LOGOUT',
-          'Session',
-          draft.session?.token ?? 'none',
-          'Đăng xuất tài khoản demo.',
-        );
-      draft.session = null;
-    });
-    return HttpResponse.json({ success: true });
-  }),
   http.post(`${API}/auth/register`, async ({ request }) => {
     await wait();
     const body = await parseJson<Partial<User> & { password?: string; verificationCode?: string }>(
@@ -521,7 +452,7 @@ const policyHandlers = [
     await wait();
     const url = new URL(request.url);
     const state = mockStore.getState();
-    const user = getOptionalUser(request);
+    const user = getOptionalUser();
     let items = state.policies.filter((policy) =>
       user && ['HEAD_OF_DIVISION', 'MANAGEMENT_OFFICER'].includes(user.role)
         ? true
@@ -538,12 +469,12 @@ const policyHandlers = [
     if (state.scenario === 'empty') items = [];
     return HttpResponse.json(paginate(items, url));
   }),
-  http.get(`${API}/policies/:policyId`, async ({ request, params }) => {
+  http.get(`${API}/policies/:policyId`, async ({ params }) => {
     await wait();
     const state = mockStore.getState();
     const policy = state.policies.find((item) => item.id === params.policyId);
     if (!policy) return apiError(404, 'NOT_FOUND', MESSAGES['MSG-01'], 'MSG-01');
-    const user = getOptionalUser(request);
+    const user = getOptionalUser();
     if ((!user || user.role === 'CITIZEN') && !(policy.status === 'ACTIVE' && policy.published)) {
       return apiError(404, 'NOT_FOUND', MESSAGES['MSG-01'], 'MSG-01');
     }
@@ -2518,7 +2449,7 @@ const communicationHandlers = [
   }),
   http.post(`${API}/support`, async ({ request }) => {
     await wait();
-    const user = getOptionalUser(request);
+    const user = getOptionalUser();
     const body = await parseJson<Record<string, unknown>>(request);
     if (!body.subject || !body.content || (!user && (!body.requesterName || !body.contact)))
       return apiError(422, 'VALIDATION_ERROR', MESSAGES['MSG-04'], 'MSG-04');
@@ -2605,6 +2536,7 @@ const administrationHandlers = [
     return HttpResponse.json(paginate(mockStore.getState().scenario === 'empty' ? [] : items, url));
   }),
   http.get(`${API}/users/:userId`, async ({ request, params }) => {
+    if (params.userId === 'profile') return passthrough();
     await wait();
     const auth = requireUser(request, 'USER_VIEW');
     if (auth.response) return auth.response;
@@ -2975,6 +2907,7 @@ const demoControlHandlers = [
 ];
 
 export const handlers = [
+  ...backendPassthroughHandlers,
   ...authHandlers,
   ...dashboardHandlers,
   ...policyHandlers,

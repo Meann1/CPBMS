@@ -5,7 +5,6 @@ import type { Application, ApplicationTransitionAction, User } from '../types/do
 import {
   canAccessApplicationQueue,
   hasPermission,
-  landingRoutes,
   rolePermissions,
   validateApplicationTransition,
 } from './authorization';
@@ -37,13 +36,7 @@ const apply = (
   };
 };
 
-describe('rolePermissions and landingRoutes', () => {
-  it('defines a distinct landing route for all eight concrete roles', () => {
-    expect(Object.keys(landingRoutes)).toHaveLength(8);
-    expect(new Set(Object.values(landingRoutes)).size).toBe(8);
-    expect(landingRoutes.RECORDS_CLERK).toBe('/records/dashboard');
-  });
-
+describe('rolePermissions', () => {
   it('enforces separation between appraisal, head, leader and records clerk', () => {
     expect(hasPermission('APPRAISAL_OFFICER', 'APPLICATION_SUBMIT_TO_HEAD')).toBe(true);
     expect(hasPermission('APPRAISAL_OFFICER', 'APPLICATION_REVIEW_AS_HEAD')).toBe(false);

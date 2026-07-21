@@ -4,14 +4,18 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from
 import type {
   ApiErrorResponse,
   Application,
-  AuthSession,
   Beneficiary,
   InboundReceipt,
   ItemAllocationPlan,
   ItemDistribution,
   User,
 } from '../shared/types/domain';
-import { createSeedDatabase, DEMO_PASSWORD } from './data/seed';
+import {
+  clearMockAuthPrincipal,
+  getMockAuthPrincipal,
+  setMockAuthPrincipal,
+} from './authBridge';
+import { createSeedDatabase } from './data/seed';
 import { handlers } from './handlers';
 import { mockStore } from './store/mockStore';
 
@@ -20,7 +24,6 @@ const ORIGIN = window.location.origin;
 
 interface RequestOptions {
   method?: 'GET' | 'POST' | 'PATCH' | 'DELETE';
-  token?: string;
   body?: unknown;
 }
 
@@ -28,7 +31,6 @@ const request = async <T>(path: string, options: RequestOptions = {}) => {
   const response = await fetch(`${ORIGIN}${path}`, {
     method: options.method ?? 'GET',
     headers: {
-      ...(options.token ? { Authorization: `Bearer ${options.token}` } : {}),
       ...(options.body === undefined ? {} : { 'Content-Type': 'application/json' }),
     },
     body: options.body === undefined ? undefined : JSON.stringify(options.body),
@@ -37,56 +39,52 @@ const request = async <T>(path: string, options: RequestOptions = {}) => {
   return { response, payload };
 };
 
-const login = async (username: string): Promise<{ token: string; user: User }> => {
-  const result = await request<{ user: User; session: AuthSession }>('/api/auth/login', {
-    method: 'POST',
-    body: { username, password: DEMO_PASSWORD },
-  });
-  expect(result.response.status).toBe(200);
-  return { token: result.payload.session.token, user: result.payload.user };
+const authenticateAs = (username: string, backendUserId?: string): User => {
+  const user = mockStore.getState().users.find((candidate) => candidate.username === username);
+  if (!user) throw new Error(`Missing mock user fixture: ${username}`);
+  setMockAuthPrincipal(backendUserId ?? user.id, user.role);
+  return user;
 };
 
-const transition = (applicationId: string, token: string, body: Record<string, unknown>) =>
+const transition = (applicationId: string, body: Record<string, unknown>) =>
   request<{ data: Application }>(`/api/applications/${applicationId}/transitions`, {
     method: 'POST',
-    token,
     body,
   });
 
 beforeAll(() => server.listen({ onUnhandledRequest: 'error' }));
-afterEach(() => server.resetHandlers());
+afterEach(() => {
+  clearMockAuthPrincipal();
+  server.resetHandlers();
+});
 afterAll(() => server.close());
 
 beforeEach(() => {
   localStorage.clear();
   mockStore.reset();
+  clearMockAuthPrincipal();
 });
 
 describe('mock authentication and API authorization', () => {
-  it('rejects bad credentials, records the attempt, then establishes a usable session', async () => {
-    const failed = await request<ApiErrorResponse>('/api/auth/login', {
-      method: 'POST',
-      body: { username: 'citizen', password: 'not-the-demo-password' },
+  it('uses the in-memory principal and supports a Backend user id that differs from mock fixtures', async () => {
+    const anonymous = await request<ApiErrorResponse>('/api/beneficiaries');
+    expect(anonymous.response.status).toBe(401);
+    expect(anonymous.payload.code).toBe('AUTH_REQUIRED');
+
+    const management = authenticateAs('management', 'backend-management-user');
+    expect(getMockAuthPrincipal()).toEqual({
+      authenticated: true,
+      userId: 'backend-management-user',
+      role: management.role,
     });
 
-    expect(failed.response.status).toBe(401);
-    expect(failed.payload).toMatchObject({ code: 'INVALID_CREDENTIALS', messageId: 'MSG-10' });
-    expect(
-      mockStore.getState().users.find((user) => user.username === 'citizen')?.failedLoginAttempts,
-    ).toBe(1);
+    const authenticated = await request<{ data: Beneficiary[] }>('/api/beneficiaries');
+    expect(authenticated.response.status).toBe(200);
 
-    const { token, user } = await login('citizen');
-    expect(user.role).toBe('CITIZEN');
-    expect(
-      mockStore.getState().users.find((candidate) => candidate.id === user.id)?.failedLoginAttempts,
-    ).toBe(0);
-
-    const session = await request<{ user: User; session: AuthSession }>('/api/auth/session', {
-      token,
-    });
-    expect(session.response.status).toBe(200);
-    expect(session.payload.user.id).toBe(user.id);
-    expect(session.payload.session.token).toBe(token);
+    clearMockAuthPrincipal();
+    const cleared = await request<ApiErrorResponse>('/api/beneficiaries');
+    expect(cleared.response.status).toBe(401);
+    expect(cleared.payload.code).toBe('AUTH_REQUIRED');
   });
 
   it('requires authentication and enforces concrete-role separation at the API boundary', async () => {
@@ -94,21 +92,20 @@ describe('mock authentication and API authorization', () => {
     expect(anonymous.response.status).toBe(401);
     expect(anonymous.payload.code).toBe('AUTH_REQUIRED');
 
-    const appraisal = await login('appraisal');
-    const appraisalActingAsHead = await transition('app-head', appraisal.token, {
+    authenticateAs('appraisal');
+    const appraisalActingAsHead = await transition('app-head', {
       action: 'SUBMIT_TO_COMMUNE_LEADER',
       headOpinion: 'KhÃ´ng Ä‘Æ°á»£c phÃ©p.',
     });
     expect(appraisalActingAsHead.response.status).toBe(403);
 
-    const head = await login('head');
-    const headSigning = await transition('app-signing', head.token, { action: 'SIGN_DECISION' });
+    authenticateAs('head');
+    const headSigning = await transition('app-signing', { action: 'SIGN_DECISION' });
     expect(headSigning.response.status).toBe(403);
 
-    const leader = await login('leader');
+    authenticateAs('leader');
     const leaderConfiguringPolicy = await request<ApiErrorResponse>('/api/benefit-rules', {
       method: 'POST',
-      token: leader.token,
       body: {
         policyId: 'policy-btxh-001',
         code: 'RULE-DENIED',
@@ -127,8 +124,8 @@ describe('mock authentication and API authorization', () => {
 
 describe('application workflow handlers', () => {
   it('persists the complete reception-to-archive chain with role-attributed history', async () => {
-    const reception = await login('reception');
-    const toAppraisal = await transition('app-intake', reception.token, {
+    authenticateAs('reception');
+    const toAppraisal = await transition('app-intake', {
       action: 'TRANSFER_TO_APPRAISAL',
       comment: 'Há»“ sÆ¡ Ä‘á»§ Ä‘iá»u kiá»‡n chuyá»ƒn tháº©m Ä‘á»‹nh.',
     });
@@ -139,7 +136,7 @@ describe('application workflow handlers', () => {
       currentHandlerRole: 'APPRAISAL_OFFICER',
     });
 
-    const invalidRepeat = await transition('app-intake', reception.token, {
+    const invalidRepeat = await transition('app-intake', {
       action: 'TRANSFER_TO_APPRAISAL',
     });
     expect(invalidRepeat.response.status).toBe(409);
@@ -150,8 +147,8 @@ describe('application workflow handlers', () => {
     )?.calculation;
     expect(calculation).toBeDefined();
 
-    const appraisal = await login('appraisal');
-    const toHead = await transition('app-intake', appraisal.token, {
+    authenticateAs('appraisal');
+    const toHead = await transition('app-intake', {
       action: 'SUBMIT_TO_HEAD',
       appraisalConclusion: 'ELIGIBLE',
       appraisalNote: 'Äá»§ Ä‘iá»u kiá»‡n theo quy táº¯c hiá»‡n hÃ nh.',
@@ -163,23 +160,23 @@ describe('application workflow handlers', () => {
       currentHandlerRole: 'HEAD_OF_DIVISION',
     });
 
-    const head = await login('head');
-    const toLeader = await transition('app-intake', head.token, {
+    authenticateAs('head');
+    const toLeader = await transition('app-intake', {
       action: 'SUBMIT_TO_COMMUNE_LEADER',
       headOpinion: 'Äá»“ng Ã½ káº¿t quáº£ tháº©m Ä‘á»‹nh vÃ  trÃ¬nh lÃ£nh Ä‘áº¡o xÃ£.',
     });
     expect(toLeader.response.status).toBe(200);
     expect(toLeader.payload.data.workflowStage).toBe('FINAL_APPROVAL');
 
-    const leader = await login('leader');
-    const approved = await transition('app-intake', leader.token, { action: 'FINAL_APPROVE' });
+    authenticateAs('leader');
+    const approved = await transition('app-intake', { action: 'FINAL_APPROVE' });
     expect(approved.response.status).toBe(200);
     expect(approved.payload.data).toMatchObject({
       workflowStage: 'SIGNING',
       publicStatus: 'APPROVED',
     });
 
-    const signed = await transition('app-intake', leader.token, { action: 'SIGN_DECISION' });
+    const signed = await transition('app-intake', { action: 'SIGN_DECISION' });
     expect(signed.response.status).toBe(200);
     expect(signed.payload.data).toMatchObject({
       workflowStage: 'RECORDS_ISSUANCE',
@@ -187,19 +184,19 @@ describe('application workflow handlers', () => {
     });
     expect(signed.payload.data.decisionDocumentId).toBeTruthy();
 
-    const records = await login('records');
-    const issued = await transition('app-intake', records.token, { action: 'ISSUE_DECISION' });
+    authenticateAs('records');
+    const issued = await transition('app-intake', { action: 'ISSUE_DECISION' });
     expect(issued.response.status).toBe(200);
     expect(issued.payload.data).toMatchObject({
       workflowStage: 'RESULT_PUBLICATION',
       publicStatus: 'DECISION_ISSUED',
     });
 
-    const published = await transition('app-intake', records.token, { action: 'PUBLISH_RESULT' });
+    const published = await transition('app-intake', { action: 'PUBLISH_RESULT' });
     expect(published.response.status).toBe(200);
     expect(published.payload.data.resultPublishedAt).toBeTruthy();
 
-    const archived = await transition('app-intake', records.token, {
+    const archived = await transition('app-intake', {
       action: 'ARCHIVE_APPLICATION',
     });
     expect(archived.response.status).toBe(200);
@@ -238,11 +235,10 @@ describe('application workflow handlers', () => {
 
 describe('beneficiary and donor-resource handlers', () => {
   it('requires evidence for status changes and records the beneficiary history', async () => {
-    const management = await login('management');
+    authenticateAs('management');
 
     const missingEvidence = await request<ApiErrorResponse>('/api/beneficiaries/beneficiary-002', {
       method: 'PATCH',
-      token: management.token,
       body: { status: 'ACTIVE', reason: 'Äá»§ Ä‘iá»u kiá»‡n khá»Ÿi Ä‘á»™ng láº¡i.' },
     });
     expect(missingEvidence.response.status).toBe(422);
@@ -250,7 +246,6 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const updated = await request<{ data: Beneficiary }>('/api/beneficiaries/beneficiary-002', {
       method: 'PATCH',
-      token: management.token,
       body: {
         status: 'ACTIVE',
         reason: 'Äá»§ Ä‘iá»u kiá»‡n khá»Ÿi Ä‘á»™ng láº¡i.',
@@ -267,7 +262,7 @@ describe('beneficiary and donor-resource handlers', () => {
   });
 
   it('posts inventory receipts, reserves stock, distributes items, and confirms delivery', async () => {
-    const management = await login('management');
+    authenticateAs('management');
     const initialItem = mockStore.getState().supportItems.find((item) => item.id === 'item-rice');
     const initialHistoryLength =
       mockStore.getState().beneficiaries.find((item) => item.id === 'beneficiary-001')
@@ -276,7 +271,6 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const createdReceipt = await request<{ data: InboundReceipt }>('/api/inbound-receipts', {
       method: 'POST',
-      token: management.token,
       body: {
         itemId: 'item-rice',
         sponsorId: 'sponsor-001',
@@ -290,7 +284,7 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const posted = await request<{ message: string }>(
       `/api/inbound-receipts/${createdReceipt.payload.data.id}/post`,
-      { method: 'POST', token: management.token },
+      { method: 'POST' },
     );
     expect(posted.response.status).toBe(200);
     let item = mockStore.getState().supportItems.find((candidate) => candidate.id === 'item-rice');
@@ -301,7 +295,6 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const plan = await request<{ data: ItemAllocationPlan }>('/api/allocation-plans', {
       method: 'POST',
-      token: management.token,
       body: {
         itemId: 'item-rice',
         beneficiaryId: 'beneficiary-001',
@@ -318,7 +311,6 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const distribution = await request<{ data: ItemDistribution }>('/api/distributions', {
       method: 'POST',
-      token: management.token,
       body: {
         allocationPlanId: plan.payload.data.id,
         quantity: 10,
@@ -330,7 +322,7 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const confirm = await request<{ message: string }>(
       `/api/distributions/${distribution.payload.data.id}/confirm`,
-      { method: 'POST', token: management.token },
+      { method: 'POST' },
     );
     expect(confirm.response.status).toBe(200);
 
@@ -345,7 +337,7 @@ describe('beneficiary and donor-resource handlers', () => {
   });
 
   it('prevents funding over-allocation and updates the available balance after a valid allocation', async () => {
-    const management = await login('management');
+    authenticateAs('management');
     const initial = mockStore
       .getState()
       .fundingRecords.find((record) => record.id === 'funding-001');
@@ -353,7 +345,6 @@ describe('beneficiary and donor-resource handlers', () => {
 
     const overAllocation = await request<ApiErrorResponse>('/api/funding/funding-001/allocations', {
       method: 'POST',
-      token: management.token,
       body: {
         beneficiaryId: 'beneficiary-001',
         amount: initial!.availableBalance + 1,
@@ -371,7 +362,6 @@ describe('beneficiary and donor-resource handlers', () => {
       '/api/funding/funding-001/allocations',
       {
         method: 'POST',
-        token: management.token,
         body: {
           beneficiaryId: 'beneficiary-001',
           amount: validAmount,

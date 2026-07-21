@@ -19,7 +19,7 @@ import type {
 } from '../../shared/types/domain';
 
 export const DEMO_PASSWORD = 'Demo@123';
-export const SEED_SCHEMA_VERSION = 1;
+export const SEED_SCHEMA_VERSION = 3;
 
 const BASE_TIME = '2026-07-13T09:00:00.000Z';
 const ADMINISTRATIVE_AREA = 'Xã Minh Tân (dữ liệu mô phỏng)';
@@ -720,7 +720,6 @@ const auditLogs: AuditLog[] = [
 export const createSeedDatabase = (): MockDatabase => ({
   schemaVersion: SEED_SCHEMA_VERSION,
   scenario: 'success',
-  session: null,
   users: structuredClone(demoUsers),
   policies: structuredClone(policies),
   benefitRules: structuredClone(benefitRules),
