@@ -2,11 +2,30 @@ import { backendClient, refreshBackendSession } from '../../services/api/backend
 import { requireMappedRole } from './roles';
 import type {
   ApiResponse,
+  AdministrativeUnitDto,
   AuthUser,
   BackendAuthUserDto,
   UpdateUserProfileDto,
   UserProfileDto,
 } from './types';
+
+function adaptAdministrativeUnits(value: unknown): AdministrativeUnitDto[] {
+  if (!Array.isArray(value)) {
+    throw new Error('Backend trả về danh mục hành chính không hợp lệ.');
+  }
+
+  return value.map((item, index) => {
+    if (!item || typeof item !== 'object') {
+      throw new Error(`Đơn vị hành chính tại vị trí ${index} không hợp lệ.`);
+    }
+    const code = 'code' in item && typeof item.code === 'string' ? item.code.trim() : '';
+    const name = 'name' in item && typeof item.name === 'string' ? item.name.trim() : '';
+    if (!code || !name) {
+      throw new Error(`Đơn vị hành chính tại vị trí ${index} thiếu code hoặc name.`);
+    }
+    return { code, name };
+  });
+}
 
 function requireText(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
@@ -68,5 +87,19 @@ export const authApi = {
       payload,
     );
     return unwrap(data);
+  },
+
+  async getProvinces(): Promise<AdministrativeUnitDto[]> {
+    const { data } = await backendClient.get<ApiResponse<unknown>>('/provinces');
+    return adaptAdministrativeUnits(unwrap(data));
+  },
+
+  async getWards(provinceCode: string): Promise<AdministrativeUnitDto[]> {
+    const normalizedCode = provinceCode.trim();
+    if (!normalizedCode) return [];
+    const { data } = await backendClient.get<ApiResponse<unknown>>(
+      `/provinces/${encodeURIComponent(normalizedCode)}/wards`,
+    );
+    return adaptAdministrativeUnits(unwrap(data));
   },
 };

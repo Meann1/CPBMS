@@ -57,4 +57,9 @@ export interface UpdateUserProfileDto {
   gender?: boolean;
 }
 
+export interface AdministrativeUnitDto {
+  code: string;
+  name: string;
+}
+
 export type AuthStatus = 'initializing' | 'authenticated' | 'unauthenticated';

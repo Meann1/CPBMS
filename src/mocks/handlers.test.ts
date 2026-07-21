@@ -70,15 +70,23 @@ beforeEach(() => {
 });
 
 describe('hybrid MSW Backend passthrough', () => {
-  it('bypass đúng PUT /users/profile tới Backend thật', async () => {
-    const url = `${BACKEND_API_BASE_URL}/users/profile`;
-    const handler = handlers.find(
-      ({ info }) => info.method === 'PUT' && info.path.toString() === url,
-    );
+  it.each([
+    ['PUT', '/users/profile'],
+    ['GET', '/provinces'],
+    ['GET', '/provinces/01/wards'],
+  ] as const)('bypass đúng %s %s tới Backend thật', async (method, path) => {
+    const url = `${BACKEND_API_BASE_URL}${path}`;
+    const request = new Request(url, { method }) as StrictRequest<DefaultBodyType>;
+    let handler: (typeof handlers)[number] | undefined;
+    for (const candidate of handlers) {
+      if (await candidate.test({ request })) {
+        handler = candidate;
+        break;
+      }
+    }
     expect(handler).toBeDefined();
 
-    const request = new Request(url, { method: 'PUT' }) as StrictRequest<DefaultBodyType>;
-    const result = await handler?.run({ request, requestId: 'profile-put-passthrough-test' });
+    const result = await handler?.run({ request, requestId: `${method}-${path}-passthrough-test` });
 
     expect(result?.response?.headers.get('x-msw-intention')).toBe('passthrough');
   });

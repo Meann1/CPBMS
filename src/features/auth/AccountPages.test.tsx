@@ -13,6 +13,16 @@ import type { UserProfileDto } from './types';
 
 const server = setupServer();
 
+const provinces = [
+  { code: '01', name: 'Hà Nội' },
+  { code: '48', name: 'Đà Nẵng' },
+];
+
+const wardsByProvince: Record<string, Array<{ code: string; name: string }>> = {
+  '01': [{ code: '00001', name: 'Phường Ba Đình' }],
+  '48': [{ code: '20194', name: 'Phường Hải Châu' }],
+};
+
 const profileFixture: UserProfileDto = {
   userId: 'backend-user-1',
   name: 'Nguyễn Văn Kiểm Thử',
@@ -78,6 +88,16 @@ beforeEach(() => {
         },
       }),
     ),
+    http.get(`${BACKEND_API_BASE_URL}/provinces`, () =>
+      HttpResponse.json({ code: 200, message: 'Success', data: provinces }),
+    ),
+    http.get(`${BACKEND_API_BASE_URL}/provinces/:provinceCode/wards`, ({ params }) =>
+      HttpResponse.json({
+        code: 200,
+        message: 'Success',
+        data: wardsByProvince[String(params.provinceCode)] ?? [],
+      }),
+    ),
   );
 });
 afterEach(() => {
@@ -101,19 +121,23 @@ describe('ProfilePage', () => {
     renderProfile();
 
     expect((await screen.findAllByText('Nguyễn Văn Kiểm Thử')).length).toBeGreaterThan(0);
-    expect(screen.getByText('backend-user-1')).toBeInTheDocument();
+    expect(screen.queryByText('Mã người dùng')).not.toBeInTheDocument();
+    expect(screen.queryByText('backend-user-1')).not.toBeInTheDocument();
     expect(screen.getByText('profile@example.test')).toBeInTheDocument();
     expect(screen.getByText('Công dân')).toBeInTheDocument();
-    expect(screen.getByText('Citizen')).toBeInTheDocument();
+    expect(screen.queryByText('Vai trò Backend')).not.toBeInTheDocument();
+    expect(screen.queryByText('Citizen')).not.toBeInTheDocument();
     expect(screen.getByText('20/05/1995')).toBeInTheDocument();
     expect(screen.getByText('0901234567')).toBeInTheDocument();
     expect(screen.getByText('TEST-NATIONAL-ID')).toBeInTheDocument();
     expect(screen.getByText('Giá trị hệ thống: true')).toBeInTheDocument();
-    expect(screen.getByText('Hà Nội (01)')).toBeInTheDocument();
-    expect(screen.getByText('Phường Ba Đình (00001)')).toBeInTheDocument();
+    expect(screen.getByText('Hà Nội')).toBeInTheDocument();
+    expect(screen.getByText('Phường Ba Đình')).toBeInTheDocument();
     expect(screen.getByText('Số 1 đường thử nghiệm')).toBeInTheDocument();
     expect(screen.getByText('Số 1 đường thử nghiệm, Phường Ba Đình, Hà Nội')).toBeInTheDocument();
     expect(screen.getByText('Địa chỉ dữ liệu phiên bản cũ')).toBeInTheDocument();
+    expect(screen.queryByText('Thông tin địa chỉ')).not.toBeInTheDocument();
+    expect(screen.getByText('Thông tin cá nhân')).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Ảnh đại diện của Nguyễn Văn Kiểm Thử' })).toBeVisible();
     expect(await screen.findByRole('button', { name: /Cập nhật hồ sơ/ })).toBeEnabled();
   });
@@ -187,6 +211,48 @@ describe('ProfilePage', () => {
     await waitFor(() => {
       expect(screen.getByLabelText('Tên trong phiên')).toHaveTextContent('Tên hồ sơ mới');
     });
+  });
+
+  it('cập nhật tỉnh và phường bằng dropdown phụ thuộc với đúng cặp code/name', async () => {
+    let requestBody: Record<string, unknown> | undefined;
+    server.use(
+      http.get(`${BACKEND_API_BASE_URL}/users/profile`, () =>
+        HttpResponse.json({ code: 200, message: 'Success', data: profileFixture }),
+      ),
+      http.put(`${BACKEND_API_BASE_URL}/users/profile`, async ({ request }) => {
+        requestBody = (await request.json()) as Record<string, unknown>;
+        return HttpResponse.json({
+          code: 200,
+          message: 'Profile updated successfully',
+          data: {
+            ...profileFixture,
+            ...requestBody,
+            fullAddress: 'Số 1 đường thử nghiệm, Phường Hải Châu, Đà Nẵng',
+          },
+        });
+      }),
+    );
+    const user = userEvent.setup();
+
+    renderProfile();
+    await user.click(await screen.findByRole('button', { name: /Cập nhật hồ sơ/ }));
+    await user.click(await screen.findByLabelText('Tỉnh/Thành phố'));
+    await user.click(await screen.findByText('Đà Nẵng'));
+    await waitFor(() => expect(screen.getByLabelText('Phường/Xã')).toBeEnabled());
+    await user.click(screen.getByLabelText('Phường/Xã'));
+    await user.click(await screen.findByText('Phường Hải Châu'));
+    await user.click(screen.getByRole('button', { name: 'Lưu thay đổi' }));
+
+    await waitFor(() => {
+      expect(requestBody).toEqual({
+        provinceCode: '48',
+        provinceName: 'Đà Nẵng',
+        wardCode: '20194',
+        wardName: 'Phường Hải Châu',
+      });
+    });
+    expect((await screen.findAllByText('Đà Nẵng')).length).toBeGreaterThan(0);
+    expect(screen.getAllByText('Phường Hải Châu').length).toBeGreaterThan(0);
   });
 
   it('chặn số điện thoại sai định dạng trước khi gọi Backend', async () => {

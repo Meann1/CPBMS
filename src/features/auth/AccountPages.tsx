@@ -34,15 +34,7 @@ const firstDisplayValue = (...values: Array<string | null | undefined>) =>
 const formatDate = (value: string | null | undefined) =>
   value && dayjs(value).isValid() ? dayjs(value).format('DD/MM/YYYY') : 'Chưa cập nhật';
 
-function formatAdministrativeArea(
-  name: string | null | undefined,
-  code: string | null | undefined,
-) {
-  const normalizedName = name?.trim();
-  const normalizedCode = code?.trim();
-  if (normalizedName && normalizedCode) return `${normalizedName} (${normalizedCode})`;
-  return normalizedName || normalizedCode || 'Chưa cập nhật';
-}
+const formatAdministrativeArea = (name: string | null | undefined) => displayValue(name);
 
 const formatGender = (value: boolean | null | undefined) =>
   value == null ? 'Chưa cập nhật' : `Giá trị hệ thống: ${String(value)}`;
@@ -138,15 +130,9 @@ function ProfileContent({ profile }: { profile: UserProfileDto }) {
               <strong>{accountName}</strong>
             </Space>
             <Descriptions column={1} size="small">
-              <Descriptions.Item label="Mã người dùng">
-                {displayValue(profile.userId)}
-              </Descriptions.Item>
               <Descriptions.Item label="Email">{displayValue(profile.email)}</Descriptions.Item>
               <Descriptions.Item label="Vai trò">
                 <Tag color={mappedRole ? 'blue' : 'orange'}>{roleLabel}</Tag>
-              </Descriptions.Item>
-              <Descriptions.Item label="Vai trò Backend">
-                {displayValue(profile.role)}
               </Descriptions.Item>
               <Descriptions.Item label="Trạng thái">
                 <Tag color={profile.status === 'ACTIVE' ? 'green' : 'default'}>
@@ -173,17 +159,11 @@ function ProfileContent({ profile }: { profile: UserProfileDto }) {
               <Descriptions.Item label="Giới tính" span="filled">
                 {formatGender(profile.gender)}
               </Descriptions.Item>
-            </Descriptions>
-          </SurfaceCard>
-        </Col>
-        <Col xs={24}>
-          <SurfaceCard title="Thông tin địa chỉ">
-            <Descriptions column={{ xs: 1, md: 2 }} bordered size="small">
               <Descriptions.Item label="Tỉnh/Thành phố">
-                {formatAdministrativeArea(profile.provinceName, profile.provinceCode)}
+                {formatAdministrativeArea(profile.provinceName)}
               </Descriptions.Item>
               <Descriptions.Item label="Phường/Xã">
-                {formatAdministrativeArea(profile.wardName, profile.wardCode)}
+                {formatAdministrativeArea(profile.wardName)}
               </Descriptions.Item>
               <Descriptions.Item label="Địa chỉ chi tiết" span="filled">
                 {displayValue(profile.specificAddress)}
