@@ -14,7 +14,7 @@ import { clearMockAuthPrincipal, setMockAuthPrincipal } from '../../mocks/authBr
 import { setBackendClientEvents } from '../../services/api/backendClient';
 import { authApi } from './api';
 import { UnsupportedBackendRoleError } from './roles';
-import type { AuthStatus, AuthUser } from './types';
+import type { AuthStatus, AuthUser, UserProfileDto } from './types';
 
 type AuthContextValue = {
   user: AuthUser | null;
@@ -24,6 +24,7 @@ type AuthContextValue = {
   login: (credential: string, password: string) => Promise<AuthUser>;
   logout: () => Promise<void>;
   restoreSession: () => Promise<void>;
+  syncProfileIdentity: (profile: UserProfileDto) => void;
 };
 
 const AuthContext = createContext<AuthContextValue | null>(null);
@@ -135,6 +136,18 @@ export function AuthProvider({
     }
   }, [clearSession]);
 
+  const syncProfileIdentity = useCallback((profile: UserProfileDto) => {
+    const currentUser = userRef.current;
+    if (!currentUser || currentUser.userId !== profile.userId) return;
+    const nextUser: AuthUser = {
+      ...currentUser,
+      name: profile.name?.trim() || null,
+      email: profile.email?.trim() || currentUser.email,
+    };
+    userRef.current = nextUser;
+    setUser(nextUser);
+  }, []);
+
   const value = useMemo<AuthContextValue>(
     () => ({
       user,
@@ -144,8 +157,9 @@ export function AuthProvider({
       login,
       logout,
       restoreSession,
+      syncProfileIdentity,
     }),
-    [login, logout, restoreSession, status, user],
+    [login, logout, restoreSession, status, syncProfileIdentity, user],
   );
 
   return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

@@ -1,6 +1,12 @@
 import { backendClient, refreshBackendSession } from '../../services/api/backendClient';
 import { requireMappedRole } from './roles';
-import type { ApiResponse, AuthUser, BackendAuthUserDto, UserProfileDto } from './types';
+import type {
+  ApiResponse,
+  AuthUser,
+  BackendAuthUserDto,
+  UpdateUserProfileDto,
+  UserProfileDto,
+} from './types';
 
 function requireText(value: unknown, field: string): string {
   if (typeof value !== 'string' || !value.trim()) {
@@ -53,6 +59,14 @@ export const authApi = {
 
   async getProfile(): Promise<UserProfileDto> {
     const { data } = await backendClient.get<ApiResponse<UserProfileDto>>('/users/profile');
+    return unwrap(data);
+  },
+
+  async updateProfile(payload: UpdateUserProfileDto): Promise<UserProfileDto> {
+    const { data } = await backendClient.put<ApiResponse<UserProfileDto>>(
+      '/users/profile',
+      payload,
+    );
     return unwrap(data);
   },
 };

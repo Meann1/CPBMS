@@ -48,6 +48,7 @@ const backendPassthroughHandlers = [
   http.post(`${BACKEND_API_BASE_URL}/auth/refresh`, () => passthrough()),
   http.post(`${BACKEND_API_BASE_URL}/auth/logout`, () => passthrough()),
   http.get(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
+  http.put(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
 ];
 
 const apiError = (

@@ -1,6 +1,8 @@
+import type { DefaultBodyType, StrictRequest } from 'msw';
 import { setupServer } from 'msw/node';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 
+import { BACKEND_API_BASE_URL } from '../services/api/backendClient';
 import type {
   ApiErrorResponse,
   Application,
@@ -65,6 +67,21 @@ beforeEach(() => {
   localStorage.clear();
   mockStore.reset();
   clearMockAuthPrincipal();
+});
+
+describe('hybrid MSW Backend passthrough', () => {
+  it('bypass đúng PUT /users/profile tới Backend thật', async () => {
+    const url = `${BACKEND_API_BASE_URL}/users/profile`;
+    const handler = handlers.find(
+      ({ info }) => info.method === 'PUT' && info.path.toString() === url,
+    );
+    expect(handler).toBeDefined();
+
+    const request = new Request(url, { method: 'PUT' }) as StrictRequest<DefaultBodyType>;
+    const result = await handler?.run({ request, requestId: 'profile-put-passthrough-test' });
+
+    expect(result?.response?.headers.get('x-msw-intention')).toBe('passthrough');
+  });
 });
 
 describe('mock authentication and API authorization', () => {
