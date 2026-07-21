@@ -15,7 +15,7 @@ const server = setupServer(...handlers);
 
 function LocationProbe() {
   const location = useLocation();
-  return <output data-testid="current-location">{location.pathname}</output>;
+  return <output data-testid="current-location">{location.pathname + location.search}</output>;
 }
 
 function renderPublicHome() {
@@ -27,7 +27,7 @@ function renderPublicHome() {
     <ConfigProvider>
       <AntdApp>
         <QueryClientProvider client={queryClient}>
-          <MemoryRouter initialEntries={['/']}>
+          <MemoryRouter initialEntries={['/?source=brand-reload-test']}>
             <Routes>
               <Route
                 path="/"
@@ -61,7 +61,7 @@ afterEach(() => {
 afterAll(() => server.close());
 
 describe('PublicHomePage', () => {
-  it('dùng toàn bộ cụm nhận diện làm liên kết cố định đến trang chủ', async () => {
+  it('để trình duyệt tải lại tài liệu khi bấm cụm nhận diện trên trang chủ', async () => {
     const user = userEvent.setup();
     const { container } = renderPublicHome();
     const header = container.querySelector('.public-header');
@@ -74,9 +74,19 @@ describe('PublicHomePage', () => {
     expect(brandLink.querySelector('.anticon-bank')).toBeInTheDocument();
     expect(brandLink).toHaveTextContent('Cổng an sinh xã hội cấp xã');
 
-    await user.click(brandLink);
+    const preventTestDocumentNavigation = (event: MouseEvent) => event.preventDefault();
+    document.addEventListener('click', preventTestDocumentNavigation);
+    try {
+      await user.click(brandLink);
+    } finally {
+      document.removeEventListener('click', preventTestDocumentNavigation);
+    }
 
-    await waitFor(() => expect(screen.getByTestId('current-location')).toHaveTextContent('/'));
+    await waitFor(() =>
+      expect(screen.getByTestId('current-location')).toHaveTextContent(
+        '/?source=brand-reload-test',
+      ),
+    );
     expect(
       screen.getByRole('heading', { name: 'Chính sách đến đúng người, đúng lúc' }),
     ).toBeInTheDocument();

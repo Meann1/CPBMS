@@ -136,6 +136,7 @@ function renderRegister() {
     <Providers initialEntry="/auth/register">
       <Routes>
         <Route path="/auth/register" element={<RegisterPage />} />
+        <Route path="*" element={<LocationProbe />} />
       </Routes>
     </Providers>,
   );
@@ -227,6 +228,8 @@ describe('LoginPage với Backend Auth', () => {
       name: 'Về trang chủ – Cổng an sinh xã hội cấp xã',
     });
     expect(brandLink).toHaveAttribute('href', '/');
+    expect(brandLink.querySelector('.anticon-left')).toBeInTheDocument();
+    expect(brandLink.querySelector('.anticon-bank')).toBeInTheDocument();
     await user.tab();
     expect(brandLink).toHaveFocus();
     await user.keyboard('{Enter}');
@@ -474,6 +477,22 @@ describe('Auth restore, logout và ProtectedRoute', () => {
 });
 
 describe('RegisterPage layout vẫn thuộc Mock API', () => {
+  it('đưa người dùng về trang chủ bằng cụm nhận diện có mũi tên quay lại', async () => {
+    const user = userEvent.setup();
+    renderRegister();
+
+    const brandLink = screen.getByRole('link', {
+      name: 'Về trang chủ – Cổng an sinh xã hội cấp xã',
+    });
+    expect(brandLink).toHaveAttribute('href', '/');
+    expect(brandLink.querySelector('.anticon-left')).toBeInTheDocument();
+    expect(brandLink.querySelector('.anticon-bank')).toBeInTheDocument();
+
+    await user.click(brandLink);
+
+    expect(await screen.findByTestId('current-location')).toHaveTextContent('/');
+  });
+
   it('giữ các trường thông tin full-width cùng chiều rộng và không phụ thuộc label', () => {
     renderRegister();
 

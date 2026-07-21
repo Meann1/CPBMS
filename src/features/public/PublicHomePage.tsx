@@ -41,7 +41,7 @@ export function PublicHomePage() {
   return (
     <div>
       <header className="public-header">
-        <PublicBrandLink />
+        <PublicBrandLink reloadDocument />
         <Space className="desktop-nav">
           <Button type="text" href="#policies">
             Tra cứu chính sách
@@ -205,7 +205,7 @@ export function PublicHomePage() {
         style={{ padding: '28px 5vw', color: 'rgba(255,255,255,.72)', background: '#06244b' }}
       >
         <div>
-          <PublicBrandLink tone="inverse" className="public-footer-brand" />
+          <PublicBrandLink tone="inverse" className="public-footer-brand" reloadDocument />
           <div className="public-footer-note">
             Hệ thống trình diễn độc lập, không dùng cho hồ sơ thật.
           </div>

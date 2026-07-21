@@ -62,7 +62,7 @@ function AuthShell({
     <main className="auth-layout">
       <section className="auth-intro" aria-label="Giới thiệu hệ thống">
         {showHomeBrand ? (
-          <PublicBrandLink tone="inverse" className="auth-home-brand" />
+          <PublicBrandLink tone="inverse" className="auth-home-brand" showBackIcon />
         ) : (
           <BankOutlined style={{ fontSize: 42 }} />
         )}
@@ -275,7 +275,7 @@ export function RegisterPage() {
   };
 
   return (
-    <AuthShell mode="register">
+    <AuthShell mode="register" showHomeBrand>
       <Card className="auth-card" variant="borderless">
         <Typography.Title level={2}>Tạo tài khoản công dân</Typography.Title>
         <Typography.Paragraph type="secondary">
