@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { workflowApiClient } from '../../services/api/client';
 import {
   appraisalApplication,
   appraisalDashboard,
@@ -27,17 +27,18 @@ export interface AppraisalTransition {
 
 export const appraisalApi = {
   async dashboard() {
-    const response = await apiClient.get('/dashboard/appraisal');
+    const response = await workflowApiClient.get('/dashboard/appraisal');
     return appraisalDashboard(response.data);
   },
   async applications(query: AppraisalQuery = {}): Promise<AppraisalList> {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: {
         queue: 'appraisal',
         scope: 'appraisal',
         q: query.search,
         stage: query.workflowStage,
         status: query.status,
+        history: query.history,
         page: query.page,
         pageSize: query.pageSize,
       },
@@ -45,13 +46,13 @@ export const appraisalApi = {
     return appraisalList(response.data);
   },
   async application(id: string): Promise<AppraisalApplication> {
-    const response = await apiClient.get(`/applications/${id}`, {
+    const response = await workflowApiClient.get(`/applications/${id}`, {
       params: { context: 'appraisal' },
     });
     return appraisalApplication(response.data);
   },
   async transition(id: string, input: AppraisalTransition): Promise<AppraisalApplication> {
-    const response = await apiClient.post(`/applications/${id}/transition`, input);
+    const response = await workflowApiClient.post(`/applications/${id}/transition`, input);
     return appraisalApplication(response.data);
   },
 };

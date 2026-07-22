@@ -17,13 +17,19 @@ import {
 } from 'antd';
 import type { UploadFile, UploadProps } from 'antd';
 import dayjs from 'dayjs';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { Controller, useForm } from 'react-hook-form';
-import { useNavigate, useSearchParams } from 'react-router-dom';
+import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
 import { PageTitle, SurfaceCard } from '../../../shared/components/PageElements';
 import { CitizenError, CitizenLoading } from '../components/CitizenCommon';
-import { useCreateApplication, usePolicies } from '../hooks';
+import {
+  useApplication,
+  useCreateApplication,
+  usePolicies,
+  useTransitionApplication,
+  useUpdateApplication,
+} from '../hooks';
 import type { CreateApplicationPayload } from '../types';
 import { citizenMessages, getCitizenApiError, isAllowedUpload } from '../utils';
 
@@ -42,27 +48,44 @@ const applicationSchema = z.object({
 
 type ApplicationForm = z.infer<typeof applicationSchema>;
 
-function fileMetadata(fileList: UploadFile[]) {
+type DraftUploadFile = UploadFile & {
+  uploadedAt?: string;
+  required?: boolean;
+  ocrStatus?: string;
+};
+
+function fileMetadata(fileList: DraftUploadFile[]) {
   return fileList.map((file) => ({
+    id: file.uid,
     name: file.name,
     fileName: file.name,
     type: file.type ?? file.originFileObj?.type ?? 'application/octet-stream',
     size: file.size ?? file.originFileObj?.size ?? 0,
+    url: file.url,
+    uploadedAt: file.uploadedAt,
+    required: file.required,
+    ocrStatus: file.ocrStatus,
   }));
 }
 
 export function ApplicationSubmissionPage() {
+  const { id: applicationId } = useParams();
+  const isEditing = Boolean(applicationId);
   const [searchParams] = useSearchParams();
   const navigate = useNavigate();
-  const [fileList, setFileList] = useState<UploadFile[]>([]);
+  const [fileList, setFileList] = useState<DraftUploadFile[]>([]);
   const [fileError, setFileError] = useState('');
   const [submitMode, setSubmitMode] = useState<'DRAFT' | 'SUBMIT'>('SUBMIT');
   const policies = usePolicies({ page: 1, pageSize: 100 });
   const createApplication = useCreateApplication();
+  const draftApplication = useApplication(applicationId);
+  const updateApplication = useUpdateApplication(applicationId ?? '');
+  const transitionApplication = useTransitionApplication(applicationId ?? '');
   const {
     control,
     getValues,
     handleSubmit,
+    reset,
     watch,
     formState: { errors },
   } = useForm<ApplicationForm>({
@@ -80,6 +103,37 @@ export function ApplicationSubmissionPage() {
       householdNote: '',
     },
   });
+
+  useEffect(() => {
+    const draft = draftApplication.data;
+    if (!applicationId || !draft || draft.status !== 'DRAFT') return;
+    reset({
+      policyId: draft.policyId,
+      fullName: draft.applicantName ?? '',
+      citizenId: draft.citizenId ?? '',
+      dateOfBirth: draft.dateOfBirth ?? '',
+      phone: draft.phone ?? '',
+      email: draft.email ?? '',
+      address: draft.address ?? '',
+      householdSize: draft.householdSize ?? 1,
+      monthlyIncome: draft.monthlyIncome ?? 0,
+      householdNote: draft.householdNote ?? '',
+    });
+    setFileList(
+      draft.documents.map((document) => ({
+        uid: document.id,
+        name: document.fileName || document.name,
+        type: document.type,
+        size: document.size,
+        url: document.url,
+        status: 'done',
+        uploadedAt: document.uploadedAt,
+        required: document.required,
+        ocrStatus: document.status,
+      })),
+    );
+  }, [applicationId, draftApplication.data, reset]);
+
   const policyId = watch('policyId');
   const selectedPolicy = policies.data?.items.find((policy) => policy.id === policyId);
 
@@ -134,7 +188,14 @@ export function ApplicationSubmissionPage() {
     }
     setSubmitMode(mode);
     try {
-      const application = await createApplication.mutateAsync(buildPayload(values, mode));
+      const payload = buildPayload(values, mode);
+      const savedApplication = isEditing
+        ? await updateApplication.mutateAsync(payload)
+        : await createApplication.mutateAsync(payload);
+      const application =
+        isEditing && mode === 'SUBMIT'
+          ? await transitionApplication.mutateAsync({ action: 'SUBMIT_APPLICATION' })
+          : savedApplication;
       message.success(mode === 'DRAFT' ? citizenMessages.draftSaved : citizenMessages.submitted);
       navigate(
         application.id ? `/citizen/applications/${application.id}` : '/citizen/applications',
@@ -144,27 +205,66 @@ export function ApplicationSubmissionPage() {
     }
   };
 
-  if (policies.isLoading) return <CitizenLoading rows={10} />;
-  if (policies.isError) {
-    return <CitizenError error={policies.error} onRetry={() => void policies.refetch()} />;
+  if (policies.isLoading || (isEditing && draftApplication.isLoading)) {
+    return <CitizenLoading rows={10} />;
   }
+  if (policies.isError || (isEditing && draftApplication.isError)) {
+    const error = policies.error ?? draftApplication.error;
+    return (
+      <CitizenError
+        error={error}
+        onRetry={() => void (policies.isError ? policies.refetch() : draftApplication.refetch())}
+      />
+    );
+  }
+  if (isEditing && draftApplication.data?.status !== 'DRAFT') {
+    return (
+      <Space direction="vertical" size={20} style={{ width: '100%' }}>
+        <PageTitle back title="Chỉnh sửa bản nháp" />
+        <Alert
+          showIcon
+          type="warning"
+          title="Hồ sơ không còn ở trạng thái bản nháp"
+          description="Chỉ hồ sơ DRAFT mới được phép chỉnh sửa hoặc gửi sang bước tiếp nhận."
+          action={
+            <Button onClick={() => navigate(`/citizen/applications/${applicationId}`)}>
+              Xem hồ sơ
+            </Button>
+          }
+        />
+      </Space>
+    );
+  }
+
+  const operationError =
+    createApplication.error ?? updateApplication.error ?? transitionApplication.error;
+  const isPending =
+    createApplication.isPending || updateApplication.isPending || transitionApplication.isPending;
 
   return (
     <Space direction="vertical" size={20} style={{ width: '100%' }}>
       <PageTitle
         back
-        title="Nộp hồ sơ chính sách"
-        subtitle="Nhập đầy đủ thông tin và tải lên giấy tờ theo danh mục của chính sách."
+        title={isEditing ? 'Chỉnh sửa bản nháp' : 'Nộp hồ sơ chính sách'}
+        subtitle={
+          isEditing
+            ? 'Cập nhật thông tin đã lưu, sau đó tiếp tục lưu nháp hoặc gửi hồ sơ.'
+            : 'Nhập đầy đủ thông tin và tải lên giấy tờ theo danh mục của chính sách.'
+        }
       />
 
-      {createApplication.isError && (
+      {operationError && (
         <Alert
           closable
           showIcon
           type="error"
           title={submitMode === 'DRAFT' ? 'Không thể lưu bản nháp' : 'Không thể nộp hồ sơ'}
-          description={getCitizenApiError(createApplication.error)}
-          onClose={() => createApplication.reset()}
+          description={getCitizenApiError(operationError)}
+          onClose={() => {
+            createApplication.reset();
+            updateApplication.reset();
+            transitionApplication.reset();
+          }}
         />
       )}
 
@@ -209,7 +309,7 @@ export function ApplicationSubmissionPage() {
                   )}
                 </SurfaceCard>
 
-                <SurfaceCard title="Thông tin người nộp hồ sơ">
+                <SurfaceCard title="Thông tin người được đăng ký">
                   <Row gutter={16}>
                     <Col xs={24} md={12}>
                       <Form.Item
@@ -431,8 +531,8 @@ export function ApplicationSubmissionPage() {
                     <Button
                       block
                       icon={<SaveOutlined />}
-                      loading={createApplication.isPending && submitMode === 'DRAFT'}
-                      disabled={createApplication.isPending}
+                      loading={isPending && submitMode === 'DRAFT'}
+                      disabled={isPending}
                       onClick={() => void persist(getValues(), 'DRAFT')}
                     >
                       Lưu bản nháp
@@ -442,8 +542,8 @@ export function ApplicationSubmissionPage() {
                       type="primary"
                       htmlType="submit"
                       icon={<SendOutlined />}
-                      loading={createApplication.isPending && submitMode === 'SUBMIT'}
-                      disabled={createApplication.isPending}
+                      loading={isPending && submitMode === 'SUBMIT'}
+                      disabled={isPending}
                     >
                       Gửi hồ sơ
                     </Button>

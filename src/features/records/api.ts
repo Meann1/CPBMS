@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { workflowApiClient } from '../../services/api/client';
 import { recordsApplication, recordsList } from './model';
 
 export type RecordsAction =
@@ -10,7 +10,7 @@ export type RecordsAction =
 
 export const recordsApi = {
   async dashboard() {
-    const response = await apiClient.get('/dashboard/records');
+    const response = await workflowApiClient.get('/dashboard/records');
     const payload = response.data?.data ?? response.data ?? {};
     return {
       metrics: Array.isArray(payload.metrics)
@@ -41,7 +41,7 @@ export const recordsApi = {
     };
   },
   async applications(params: Record<string, unknown> = {}) {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: {
         scope: 'records',
         queue: 'records',
@@ -55,11 +55,16 @@ export const recordsApi = {
     return recordsList(response.data);
   },
   async application(id: string) {
-    const response = await apiClient.get(`/applications/${id}`, { params: { context: 'records' } });
+    const response = await workflowApiClient.get(`/applications/${id}`, {
+      params: { context: 'records' },
+    });
     return recordsApplication(response.data);
   },
   async transition(id: string, action: RecordsAction, payload: Record<string, unknown> = {}) {
-    const response = await apiClient.post(`/applications/${id}/transition`, { action, ...payload });
+    const response = await workflowApiClient.post(`/applications/${id}/transition`, {
+      action,
+      ...payload,
+    });
     return recordsApplication(response.data);
   },
 };

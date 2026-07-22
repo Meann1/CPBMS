@@ -6,6 +6,7 @@ import type {
   CreateApplicationPayload,
   PolicyFilters,
   SupportRequestPayload,
+  UpdateApplicationPayload,
 } from './types';
 
 export const citizenQueryKeys = {
@@ -68,6 +69,18 @@ export function useCreateApplication() {
       void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applicationsRoot() });
       void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboard() });
       void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.notificationsRoot() });
+    },
+  });
+}
+
+export function useUpdateApplication(id: string) {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: (payload: UpdateApplicationPayload) => citizenApi.updateApplication(id, payload),
+    onSuccess: (application) => {
+      queryClient.setQueryData(citizenQueryKeys.application(id), application);
+      void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.applicationsRoot() });
+      void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.dashboard() });
     },
   });
 }

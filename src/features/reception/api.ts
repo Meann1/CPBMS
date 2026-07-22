@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { workflowApiClient } from '../../services/api/client';
 import {
   normalizeApplication,
   normalizeDashboard,
@@ -25,12 +25,12 @@ function encodeDocument(file: File, description: string) {
 
 export const receptionApi = {
   async dashboard(): Promise<DashboardData> {
-    const response = await apiClient.get('/dashboard/reception');
+    const response = await workflowApiClient.get('/dashboard/reception');
     return normalizeDashboard(response.data);
   },
 
   async applications(query: ApplicationQuery = {}): Promise<ApplicationList> {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: {
         scope: 'reception',
         queue: 'intake',
@@ -45,26 +45,29 @@ export const receptionApi = {
   },
 
   async application(id: string): Promise<ApplicationRecord> {
-    const response = await apiClient.get(`/applications/${id}`);
+    const response = await workflowApiClient.get(`/applications/${id}`);
     return normalizeApplication(unwrapPayload(response.data));
   },
 
   async createIntake(input: IntakeInput): Promise<ApplicationRecord> {
-    const response = await apiClient.post('/applications', {
+    const response = await workflowApiClient.post('/applications', {
       ...input,
+      contactPhone: input.phone,
+      details: input.notes?.trim() || 'Hồ sơ được tiếp nhận tại quầy.',
       submissionChannel: 'IN_PERSON',
       mode: 'INTAKE',
+      submit: true,
     });
     return normalizeApplication(unwrapPayload(response.data));
   },
 
   async transition(id: string, input: TransitionInput): Promise<ApplicationRecord> {
-    const response = await apiClient.post(`/applications/${id}/transition`, input);
+    const response = await workflowApiClient.post(`/applications/${id}/transition`, input);
     return normalizeApplication(unwrapPayload(response.data));
   },
 
   async uploadDocument(id: string, file: File, description: string): Promise<ApplicationRecord> {
-    const response = await apiClient.post(
+    const response = await workflowApiClient.post(
       `/applications/${id}/documents`,
       encodeDocument(file, description),
     );
@@ -72,7 +75,7 @@ export const receptionApi = {
   },
 
   async runOcr(applicationId: string, file: File): Promise<OcrResult> {
-    const response = await apiClient.post('/ocr', {
+    const response = await workflowApiClient.post('/ocr', {
       applicationId,
       fileName: file.name,
       fileSize: file.size,

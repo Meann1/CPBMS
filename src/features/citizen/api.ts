@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { apiClient, workflowApiClient } from '../../services/api/client';
 import {
   normalizeApplication,
   normalizeApplicationList,
@@ -12,11 +12,28 @@ import {
 } from './normalize';
 import type {
   ApplicationFilters,
+  ApplicationFormPayload,
   ApplicationTransitionPayload,
   CreateApplicationPayload,
   PolicyFilters,
   SupportRequestPayload,
 } from './types';
+
+function applicationDocuments(payload: ApplicationFormPayload, applicationId = '') {
+  const now = new Date().toISOString();
+  return payload.documents.map((document, index) => ({
+    ...document,
+    id: document.id ?? `upload-${Date.now()}-${index}`,
+    applicationId,
+    category: 'SUPPORTING',
+    mimeType: document.type,
+    storageUrl: document.url ?? `/mock-files/${encodeURIComponent(document.fileName)}`,
+    uploadedAt: document.uploadedAt ?? now,
+    uploadedBy: 'current-citizen',
+    required: document.required ?? false,
+    ocrStatus: document.ocrStatus ?? 'NOT_STARTED',
+  }));
+}
 
 function compactParams(values: Record<string, unknown>) {
   return Object.fromEntries(
@@ -29,9 +46,9 @@ function compactParams(values: Record<string, unknown>) {
 export const citizenApi = {
   async getDashboard() {
     const [dashboard, applications, notifications, policies] = await Promise.allSettled([
-      apiClient.get('/dashboard/citizen'),
-      apiClient.get('/applications', { params: { scope: 'SELF', page: 1, pageSize: 4 } }),
-      apiClient.get('/notifications', { params: { page: 1, pageSize: 5 } }),
+      workflowApiClient.get('/dashboard/citizen'),
+      workflowApiClient.get('/applications', { params: { scope: 'SELF', page: 1, pageSize: 4 } }),
+      workflowApiClient.get('/notifications', { params: { page: 1, pageSize: 5 } }),
       apiClient.get('/policies', { params: { published: true, page: 1, pageSize: 3 } }),
     ]);
     if (dashboard.status === 'rejected') throw dashboard.reason;
@@ -86,7 +103,7 @@ export const citizenApi = {
   },
 
   async getApplications(filters: ApplicationFilters = {}) {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: compactParams({
         scope: 'SELF',
         q: filters.search,
@@ -100,54 +117,50 @@ export const citizenApi = {
   },
 
   async getApplication(id: string) {
-    const response = await apiClient.get(`/applications/${encodeURIComponent(id)}`);
+    const response = await workflowApiClient.get(`/applications/${encodeURIComponent(id)}`);
     return normalizeApplication(response.data);
   },
 
   async createApplication(payload: CreateApplicationPayload) {
-    const response = await apiClient.post('/applications', {
+    const response = await workflowApiClient.post('/applications', {
       ...payload,
       citizenName: payload.fullName ?? payload.applicantName,
       contactPhone: payload.phone,
       contactEmail: payload.email,
       details: payload.householdNote?.trim() || 'Hồ sơ đăng ký trực tuyến.',
       submit: payload.mode === 'SUBMIT',
-      documents: payload.documents.map((document, index) => ({
-        ...document,
-        id: `upload-${Date.now()}-${index}`,
-        applicationId: '',
-        category: 'SUPPORTING',
-        mimeType: document.type,
-        storageUrl: `/mock-files/${encodeURIComponent(document.fileName)}`,
-        uploadedAt: new Date().toISOString(),
-        uploadedBy: 'current-citizen',
-        required: false,
-        ocrStatus: 'NOT_STARTED',
-      })),
+      documents: applicationDocuments(payload),
+    });
+    return normalizeApplication(response.data);
+  },
+
+  async updateApplication(id: string, payload: ApplicationFormPayload) {
+    const response = await workflowApiClient.patch(`/applications/${encodeURIComponent(id)}`, {
+      policyId: payload.policyId,
+      citizenName: payload.fullName ?? payload.applicantName,
+      citizenId: payload.citizenId,
+      dateOfBirth: payload.dateOfBirth,
+      contactPhone: payload.phone,
+      contactEmail: payload.email,
+      address: payload.address,
+      householdSize: payload.householdSize,
+      monthlyIncome: payload.monthlyIncome,
+      details: payload.householdNote?.trim() || 'Hồ sơ đăng ký trực tuyến.',
+      documents: applicationDocuments(payload, id),
     });
     return normalizeApplication(response.data);
   },
 
   async transitionApplication(id: string, payload: ApplicationTransitionPayload) {
-    try {
-      const response = await apiClient.post(
-        `/applications/${encodeURIComponent(id)}/transition`,
-        payload,
-      );
-      return normalizeApplication(response.data);
-    } catch (error) {
-      const status = (error as { response?: { status?: number } })?.response?.status;
-      if (status !== 404 && status !== 405) throw error;
-      const response = await apiClient.post(
-        `/applications/${encodeURIComponent(id)}/transitions`,
-        payload,
-      );
-      return normalizeApplication(response.data);
-    }
+    const response = await workflowApiClient.post(
+      `/applications/${encodeURIComponent(id)}/transition`,
+      payload,
+    );
+    return normalizeApplication(response.data);
   },
 
   async getNotifications(params: { read?: boolean; page?: number; pageSize?: number } = {}) {
-    const response = await apiClient.get('/notifications', {
+    const response = await workflowApiClient.get('/notifications', {
       params: compactParams({
         read: params.read,
         page: params.page ?? 1,
@@ -163,7 +176,7 @@ export const citizenApi = {
   },
 
   async markNotificationRead(id: string) {
-    const response = await apiClient.patch(`/notifications/${encodeURIComponent(id)}`, {
+    const response = await workflowApiClient.patch(`/notifications/${encodeURIComponent(id)}`, {
       read: true,
       action: 'MARK_READ',
     });
@@ -171,7 +184,7 @@ export const citizenApi = {
   },
 
   async markAllNotificationsRead() {
-    await apiClient.patch('/notifications', { action: 'MARK_ALL_READ', read: true });
+    await workflowApiClient.patch('/notifications', { action: 'MARK_ALL_READ', read: true });
   },
 
   async sendChatMessage(question: string) {

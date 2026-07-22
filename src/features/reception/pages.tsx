@@ -276,9 +276,8 @@ export function IntakeCreatePage() {
                       {...field}
                       placeholder="Chọn chính sách"
                       options={[
-                        { value: 'POL-NCC', label: 'Ưu đãi người có công' },
-                        { value: 'POL-BTXH', label: 'Trợ giúp xã hội thường xuyên' },
-                        { value: 'POL-KHAN-CAP', label: 'Hỗ trợ khó khăn đột xuất' },
+                        { value: 'policy-ncc-002', label: 'Ưu đãi người có công' },
+                        { value: 'policy-btxh-001', label: 'Trợ giúp xã hội thường xuyên' },
                       ]}
                     />
                   )}

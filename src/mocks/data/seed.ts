@@ -207,12 +207,14 @@ const historyFor = (
   applicationId: string,
   stage: Application['workflowStage'],
   publicStatus: Application['publicStatus'],
+  ownerId: string,
+  ownerName: string,
 ): ProcessingHistoryEntry[] => [
   {
     id: `history-${applicationId}-seed`,
     applicationId,
-    actorId: 'user-001',
-    actorName: 'Nguyễn An Demo',
+    actorId: ownerId,
+    actorName: ownerName,
     actorRole: 'CITIZEN',
     actorTitle: 'Công dân',
     action: 'Khởi tạo dữ liệu mô phỏng',
@@ -232,34 +234,38 @@ const createApplication = (
   workflowStage: Application['workflowStage'],
   currentHandlerRole: Application['currentHandlerRole'],
   overrides: Partial<Application> = {},
-): Application => ({
-  id,
-  code,
-  citizenId: 'DEMO-CITIZEN-001',
-  citizenUserId: 'user-001',
-  citizenName: 'Nguyễn An Demo',
-  policyId: 'policy-btxh-001',
-  policyCode: 'CS-BTXH-001',
-  policyName: 'Trợ giúp xã hội thường xuyên',
-  address: 'Thôn Mẫu, Xã Minh Tân',
-  contactPhone: '0900000001',
-  contactEmail: 'citizen@demo.example',
-  submissionChannel: 'ONLINE',
-  publicStatus,
-  workflowStage,
-  currentHandlerRole,
-  householdSize: 3,
-  monthlyIncome: 1800000,
-  details: 'Hồ sơ mô phỏng, không chứa dữ liệu cá nhân thật.',
-  documents: [createDocument(id, 'identity'), createDocument(id, 'form')],
-  supplementRequests: [],
-  finalDecision: 'PENDING',
-  history: historyFor(id, workflowStage, publicStatus),
-  submittedAt: workflowStage === 'DRAFT' ? undefined : BASE_TIME,
-  createdAt: BASE_TIME,
-  updatedAt: BASE_TIME,
-  ...overrides,
-});
+): Application => {
+  const ownerId = overrides.citizenUserId ?? `seed-owner-${id}`;
+  const ownerName = overrides.citizenName ?? `Công dân mô phỏng ${code}`;
+  return {
+    id,
+    code,
+    citizenId: overrides.citizenId ?? `DEMO-${id.toUpperCase()}`,
+    citizenUserId: ownerId,
+    citizenName: ownerName,
+    policyId: 'policy-btxh-001',
+    policyCode: 'CS-BTXH-001',
+    policyName: 'Trợ giúp xã hội thường xuyên',
+    address: 'Thôn Mẫu, Xã Minh Tân',
+    contactPhone: '0900000001',
+    contactEmail: 'citizen@demo.example',
+    submissionChannel: 'ONLINE',
+    publicStatus,
+    workflowStage,
+    currentHandlerRole,
+    householdSize: 3,
+    monthlyIncome: 1800000,
+    details: 'Hồ sơ mô phỏng, không chứa dữ liệu cá nhân thật.',
+    documents: [createDocument(id, 'identity'), createDocument(id, 'form')],
+    supplementRequests: [],
+    finalDecision: 'PENDING',
+    history: historyFor(id, workflowStage, publicStatus, ownerId, ownerName),
+    submittedAt: workflowStage === 'DRAFT' ? undefined : BASE_TIME,
+    createdAt: BASE_TIME,
+    updatedAt: BASE_TIME,
+    ...overrides,
+  };
+};
 
 const calculation = (applicationId: string) => ({
   id: `calculation-${applicationId}`,
@@ -279,6 +285,9 @@ const supplementDeadline = '2026-08-01T23:59:59.000Z';
 const applications: Application[] = [
   createApplication('app-draft', 'HS-2026-0001', 'DRAFT', 'DRAFT', 'CITIZEN'),
   createApplication('app-intake', 'HS-2026-0002', 'SUBMITTED', 'INTAKE', 'RECEPTION_OFFICER', {
+    citizenId: 'DEMO-CITIZEN-001',
+    citizenUserId: 'user-001',
+    citizenName: 'Nguyễn An Demo',
     documents: [
       createDocument('app-intake', 'identity', 'NOT_STARTED'),
       createDocument('app-intake', 'form', 'NOT_STARTED'),

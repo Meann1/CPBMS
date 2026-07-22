@@ -14,11 +14,7 @@ import type {
   Policy,
   User,
 } from '../shared/types/domain';
-import {
-  clearMockAuthPrincipal,
-  getMockAuthPrincipal,
-  setMockAuthPrincipal,
-} from './authBridge';
+import { clearMockAuthPrincipal, getMockAuthPrincipal, setMockAuthPrincipal } from './authBridge';
 import { createSeedDatabase } from './data/seed';
 import { handlers } from './handlers';
 import { mockStore } from './store/mockStore';
@@ -51,7 +47,13 @@ const authenticateAs = (username: string, backendUserId?: string): User => {
 };
 
 const transition = (applicationId: string, body: Record<string, unknown>) =>
-  request<{ data: Application }>(`/api/applications/${applicationId}/transitions`, {
+  request<{ data: Application }>(`/api/applications/${applicationId}/transition`, {
+    method: 'POST',
+    body,
+  });
+
+const createWorkflowApplication = (body: Record<string, unknown>) =>
+  request<{ data: Application }>('/api/applications', {
     method: 'POST',
     body,
   });
@@ -160,6 +162,253 @@ describe('mock authentication and API authorization', () => {
 });
 
 describe('application workflow handlers', () => {
+  it('lets a Citizen create a DRAFT with an initial history entry in the canonical store', async () => {
+    const citizen = authenticateAs('citizen');
+    const created = await createWorkflowApplication({
+      policyId: 'policy-ncc-002',
+      citizenName: 'Trần Người Được Đăng Ký',
+      citizenId: 'BENEFICIARY-DRAFT-001',
+      address: 'Thôn Demo, Xã Minh Tân',
+      contactPhone: '0901234567',
+      details: 'Bản nháp hồ sơ trực tuyến.',
+      mode: 'DRAFT',
+    });
+
+    expect(created.response.status).toBe(201);
+    expect(created.payload.data.id).toBeTruthy();
+    expect(created.payload.data).toMatchObject({
+      citizenUserId: citizen.id,
+      citizenName: 'Trần Người Được Đăng Ký',
+      citizenId: 'BENEFICIARY-DRAFT-001',
+      publicStatus: 'DRAFT',
+      workflowStage: 'DRAFT',
+      currentHandlerRole: 'CITIZEN',
+      assignedUserId: citizen.id,
+    });
+    expect(created.payload.data.history).toHaveLength(1);
+    expect(created.payload.data.history[0]).toMatchObject({
+      applicationId: created.payload.data.id,
+      actorId: citizen.id,
+      actorRole: 'CITIZEN',
+      action: 'APPLICATION_DRAFT_SAVE',
+      newPublicStatus: 'DRAFT',
+      newStage: 'DRAFT',
+    });
+    expect(
+      mockStore.getState().applications.find((item) => item.id === created.payload.data.id),
+    ).toEqual(created.payload.data);
+  });
+
+  it('lets a Citizen submit directly to Reception with the same response and store ID', async () => {
+    const citizen = authenticateAs('citizen');
+    const created = await createWorkflowApplication({
+      policyId: 'policy-ncc-002',
+      citizenName: 'Lê Người Được Nộp',
+      citizenId: 'BENEFICIARY-SUBMIT-001',
+      address: 'Thôn Demo, Xã Minh Tân',
+      phone: '0901234567',
+      notes: 'Hồ sơ nộp trực tuyến.',
+      mode: 'SUBMIT',
+    });
+
+    expect(created.response.status).toBe(201);
+    expect(created.payload.data).toMatchObject({
+      citizenUserId: citizen.id,
+      citizenName: 'Lê Người Được Nộp',
+      citizenId: 'BENEFICIARY-SUBMIT-001',
+      contactPhone: '0901234567',
+      details: 'Hồ sơ nộp trực tuyến.',
+      publicStatus: 'SUBMITTED',
+      workflowStage: 'INTAKE',
+      currentHandlerRole: 'RECEPTION_OFFICER',
+    });
+    expect(created.payload.data.id).toBe(
+      mockStore.getState().applications.find((item) => item.id === created.payload.data.id)?.id,
+    );
+    expect(created.payload.data.history[0]).toMatchObject({
+      actorId: citizen.id,
+      action: 'SUBMIT_APPLICATION',
+      newPublicStatus: 'SUBMITTED',
+      newStage: 'INTAKE',
+    });
+  });
+
+  it('allows one account to register different people for the same policy', async () => {
+    const citizen = authenticateAs('citizen');
+    const basePayload = {
+      policyId: 'policy-ncc-002',
+      address: 'Thôn Demo, Xã Minh Tân',
+      contactPhone: '0901234567',
+      details: 'Hồ sơ đăng ký thay người thân.',
+      mode: 'DRAFT',
+    };
+
+    const first = await createWorkflowApplication({
+      ...basePayload,
+      citizenName: 'Người Được Đăng Ký Thứ Nhất',
+      citizenId: 'BENEFICIARY-FAMILY-001',
+    });
+    const second = await createWorkflowApplication({
+      ...basePayload,
+      citizenName: 'Người Được Đăng Ký Thứ Hai',
+      citizenId: 'BENEFICIARY-FAMILY-002',
+    });
+    const duplicateApplicant = await createWorkflowApplication({
+      ...basePayload,
+      citizenName: 'Người Được Đăng Ký Thứ Nhất',
+      citizenId: 'BENEFICIARY-FAMILY-001',
+    });
+
+    expect(first.response.status).toBe(201);
+    expect(second.response.status).toBe(201);
+    expect(first.payload.data.citizenUserId).toBe(citizen.id);
+    expect(second.payload.data.citizenUserId).toBe(citizen.id);
+    expect(duplicateApplicant.response.status).toBe(409);
+    expect((duplicateApplicant.payload as unknown as ApiErrorResponse).code).toBe(
+      'DUPLICATE_APPLICATION',
+    );
+  });
+
+  it('updates and submits the same Citizen draft while rejecting later draft edits', async () => {
+    const citizen = authenticateAs('citizen');
+    const created = await createWorkflowApplication({
+      policyId: 'policy-ncc-002',
+      citizenName: 'Người Được Đăng Ký Ban Đầu',
+      citizenId: 'BENEFICIARY-ORIGINAL-001',
+      address: 'Thôn Demo, Xã Minh Tân',
+      contactPhone: '0901234567',
+      details: 'Thông tin bản nháp ban đầu.',
+      dateOfBirth: '1990-01-15',
+      mode: 'DRAFT',
+    });
+    const applicationId = created.payload.data.id;
+
+    const updated = await request<{ data: Application }>(`/api/applications/${applicationId}`, {
+      method: 'PATCH',
+      body: {
+        policyId: 'policy-btxh-001',
+        citizenName: 'Người Được Đăng Ký Đã Sửa',
+        citizenId: 'BENEFICIARY-UPDATED-001',
+        address: 'Thôn Mới, Xã Minh Tân',
+        contactPhone: '0909999999',
+        contactEmail: 'updated@example.test',
+        dateOfBirth: '1991-02-20',
+        householdSize: 4,
+        monthlyIncome: 2_100_000,
+        details: 'Hoàn cảnh hộ gia đình đã cập nhật.',
+        documents: [],
+      },
+    });
+
+    expect(updated.response.status).toBe(200);
+    expect(updated.payload.data).toMatchObject({
+      id: applicationId,
+      citizenUserId: citizen.id,
+      citizenName: 'Người Được Đăng Ký Đã Sửa',
+      citizenId: 'BENEFICIARY-UPDATED-001',
+      policyId: 'policy-btxh-001',
+      policyCode: 'CS-BTXH-001',
+      policyName: 'Trợ giúp xã hội thường xuyên',
+      publicStatus: 'DRAFT',
+      workflowStage: 'DRAFT',
+      address: 'Thôn Mới, Xã Minh Tân',
+      contactPhone: '0909999999',
+      dateOfBirth: '1991-02-20',
+      details: 'Hoàn cảnh hộ gia đình đã cập nhật.',
+    });
+    expect(updated.payload.data.history.at(-1)).toMatchObject({
+      applicationId,
+      actorId: citizen.id,
+      actorRole: 'CITIZEN',
+      action: 'APPLICATION_DRAFT_UPDATE',
+      previousStage: 'DRAFT',
+      newStage: 'DRAFT',
+    });
+    expect(mockStore.getState().applications.find((item) => item.id === applicationId)).toEqual(
+      updated.payload.data,
+    );
+
+    const submitted = await transition(applicationId, { action: 'SUBMIT_APPLICATION' });
+    expect(submitted.response.status).toBe(200);
+    expect(submitted.payload.data).toMatchObject({
+      id: applicationId,
+      publicStatus: 'SUBMITTED',
+      workflowStage: 'INTAKE',
+      currentHandlerRole: 'RECEPTION_OFFICER',
+    });
+
+    const editAfterSubmit = await request<ApiErrorResponse>(`/api/applications/${applicationId}`, {
+      method: 'PATCH',
+      body: { address: 'Không được cập nhật' },
+    });
+    expect(editAfterSubmit.response.status).toBe(403);
+    expect(editAfterSubmit.payload.code).toBe('FORBIDDEN');
+  });
+
+  it('lets Reception create at the counter for an explicit Citizen owner and survives role changes', async () => {
+    const reception = authenticateAs('reception');
+    const citizen = mockStore.getState().users.find((user) => user.username === 'citizen');
+    expect(citizen).toBeDefined();
+
+    const created = await createWorkflowApplication({
+      citizenOwnerId: citizen!.id,
+      citizenName: citizen!.fullName,
+      citizenId: citizen!.citizenId,
+      policyId: 'policy-ncc-002',
+      address: 'Thôn Demo, Xã Minh Tân',
+      phone: '0907654321',
+      notes: 'Cán bộ tiếp nhận nhập hồ sơ tại quầy.',
+      mode: 'INTAKE',
+    });
+
+    expect(created.response.status).toBe(201);
+    expect(created.payload.data.id).toBeTruthy();
+    expect(created.payload.data).toMatchObject({
+      citizenUserId: citizen!.id,
+      citizenName: citizen!.fullName,
+      contactPhone: '0907654321',
+      details: 'Cán bộ tiếp nhận nhập hồ sơ tại quầy.',
+      submissionChannel: 'IN_PERSON',
+      publicStatus: 'SUBMITTED',
+      workflowStage: 'INTAKE',
+      currentHandlerRole: 'RECEPTION_OFFICER',
+      assignedUserId: reception.id,
+    });
+    expect(created.payload.data.history[0]).toMatchObject({
+      applicationId: created.payload.data.id,
+      actorId: reception.id,
+      actorRole: 'RECEPTION_OFFICER',
+      action: 'APPLICATION_CREATE_AT_COUNTER',
+      newStage: 'INTAKE',
+    });
+    expect(
+      mockStore
+        .getState()
+        .notifications.some(
+          (notification) =>
+            notification.userId === citizen!.id &&
+            notification.deepLink?.includes(created.payload.data.id),
+        ),
+    ).toBe(true);
+
+    clearMockAuthPrincipal();
+    authenticateAs('citizen');
+    const citizenApplications = await request<PaginatedResponse<Application>>('/api/applications');
+    expect(
+      citizenApplications.payload.data.some((item) => item.id === created.payload.data.id),
+    ).toBe(true);
+
+    clearMockAuthPrincipal();
+    authenticateAs('reception');
+    const intakeQueue = await request<PaginatedResponse<Application>>(
+      '/api/applications?stage=INTAKE&pageSize=100',
+    );
+    expect(intakeQueue.payload.data.some((item) => item.id === created.payload.data.id)).toBe(true);
+    expect(
+      mockStore.getState().applications.some((item) => item.id === created.payload.data.id),
+    ).toBe(true);
+  });
+
   it('persists the complete reception-to-archive chain with role-attributed history', async () => {
     authenticateAs('reception');
     const toAppraisal = await transition('app-intake', {
@@ -267,6 +516,15 @@ describe('application workflow handlers', () => {
       .officialDocuments.find((document) => document.id === persisted?.decisionDocumentId);
     expect(persisted?.workflowStage).toBe('ARCHIVED');
     expect(decision?.status).toBe('ARCHIVED');
+    expect(
+      mockStore
+        .getState()
+        .notifications.some(
+          (notification) =>
+            notification.userId === persisted?.citizenUserId &&
+            notification.deepLink === `/citizen/applications/${persisted?.id}`,
+        ),
+    ).toBe(true);
   });
 });
 

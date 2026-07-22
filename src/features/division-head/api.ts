@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { apiClient, workflowApiClient } from '../../services/api/client';
 import {
   benefitRule,
   benefitRuleList,
@@ -33,7 +33,7 @@ export interface BenefitRuleInput {
 
 export const divisionHeadApi = {
   async dashboard() {
-    const response = await apiClient.get('/dashboard/division-head');
+    const response = await workflowApiClient.get('/dashboard/division-head');
     const payload = response.data?.data ?? response.data ?? {};
     return {
       metrics: Array.isArray(payload.metrics)
@@ -64,7 +64,7 @@ export const divisionHeadApi = {
     };
   },
   async applications(params: Record<string, unknown> = {}) {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: {
         queue: 'division-head',
         scope: 'division-head',
@@ -78,7 +78,7 @@ export const divisionHeadApi = {
     return headApplicationList(response.data);
   },
   async application(id: string): Promise<HeadApplication> {
-    const response = await apiClient.get(`/applications/${id}`, {
+    const response = await workflowApiClient.get(`/applications/${id}`, {
       params: { context: 'division-head' },
     });
     return headApplication(response.data);
@@ -88,7 +88,10 @@ export const divisionHeadApi = {
     action: 'REJECT_AS_HEAD' | 'SUBMIT_TO_COMMUNE_LEADER',
     payload: Record<string, unknown>,
   ) {
-    const response = await apiClient.post(`/applications/${id}/transition`, { action, ...payload });
+    const response = await workflowApiClient.post(`/applications/${id}/transition`, {
+      action,
+      ...payload,
+    });
     return headApplication(response.data);
   },
   async policies(params: Record<string, unknown> = {}) {

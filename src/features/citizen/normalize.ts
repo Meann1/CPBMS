@@ -239,6 +239,7 @@ export function normalizeApplication(value: unknown): CitizenApplication {
       text(source, ['address'], text(applicant, ['address', 'residentialAddress'])) || undefined,
     householdSize: number(source, ['householdSize', 'householdMembers']) || undefined,
     monthlyIncome: number(source, ['monthlyIncome', 'householdIncome']) || undefined,
+    householdNote: text(source, ['details', 'householdNote', 'notes']) || undefined,
     submissionChannel: text(source, ['submissionChannel', 'channel']) || undefined,
     documents: list(first(source, ['documents', 'supportingDocuments', 'attachments'])).map(
       normalizeDocument,

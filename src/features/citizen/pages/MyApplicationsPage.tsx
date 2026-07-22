@@ -1,4 +1,4 @@
-import { EyeOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
+import { EditOutlined, EyeOutlined, PlusOutlined, SearchOutlined } from '@ant-design/icons';
 import { Button, Input, Pagination, Select, Space, Table, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { useState } from 'react';
@@ -73,11 +73,18 @@ export function MyApplicationsPage() {
       title: 'Thao tác',
       key: 'action',
       fixed: 'right',
-      width: 110,
+      width: 190,
       render: (_, application) => (
-        <Button type="link" icon={<EyeOutlined />}>
-          <Link to={`/citizen/applications/${application.id}`}>Chi tiết</Link>
-        </Button>
+        <Space size={4}>
+          <Button type="link" icon={<EyeOutlined />}>
+            <Link to={`/citizen/applications/${application.id}`}>Chi tiết</Link>
+          </Button>
+          {application.status === 'DRAFT' && (
+            <Button type="link" icon={<EditOutlined />}>
+              <Link to={`/citizen/applications/${application.id}/edit`}>Sửa</Link>
+            </Button>
+          )}
+        </Space>
       ),
     },
   ];

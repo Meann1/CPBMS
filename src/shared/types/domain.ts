@@ -262,6 +262,7 @@ export interface Application {
   citizenId: string;
   citizenUserId: string;
   citizenName: string;
+  dateOfBirth?: string;
   policyId: string;
   policyCode: string;
   policyName: string;

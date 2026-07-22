@@ -116,6 +116,7 @@ describe('pure application transition validator', () => {
 
   it('splits supplementation at intake and appraisal and returns to the originating queue', () => {
     const intake = application('app-intake-supplement');
+    intake.citizenUserId = user('citizen').id;
     const intakeResult = validateApplicationTransition(
       intake,
       'SUBMIT_SUPPLEMENT',
@@ -130,6 +131,7 @@ describe('pure application transition validator', () => {
     });
 
     const appraisal = application('app-appraisal-supplement');
+    appraisal.citizenUserId = user('citizen').id;
     const appraisalResult = validateApplicationTransition(
       appraisal,
       'SUBMIT_SUPPLEMENT',
@@ -145,8 +147,10 @@ describe('pure application transition validator', () => {
   });
 
   it('blocks supplementation after its deadline', () => {
+    const pendingSupplement = application('app-appraisal-supplement');
+    pendingSupplement.citizenUserId = user('citizen').id;
     const result = validateApplicationTransition(
-      application('app-appraisal-supplement'),
+      pendingSupplement,
       'SUBMIT_SUPPLEMENT',
       user('citizen'),
       new Date('2026-08-02T00:00:00.000Z'),

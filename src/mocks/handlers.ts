@@ -155,14 +155,15 @@ const addNotification = (
 const userForRole = (draft: MockDatabase, role: SystemRole) =>
   draft.users.find((candidate) => candidate.role === role && candidate.status === 'ACTIVE');
 
-const accessibleApplications = (state: MockDatabase, user: User) => {
+const accessibleApplications = (state: MockDatabase, user: User, includeHandledHistory = false) => {
   if (user.role === 'CITIZEN')
     return state.applications.filter((item) => item.citizenUserId === user.id);
   if (user.role === 'SYSTEM_ADMINISTRATOR') return [];
-  return state.applications.filter((item) => {
-    if (canAccessApplicationQueue(user, item)) return true;
-    return item.history.some((entry) => entry.actorRole === user.role);
-  });
+  return state.applications.filter(
+    (item) =>
+      canAccessApplicationQueue(user, item) ||
+      (includeHandledHistory && item.history.some((entry) => entry.actorRole === user.role)),
+  );
 };
 
 const buildDashboard = (state: MockDatabase, user: User): DashboardSummary => {
@@ -721,7 +722,7 @@ const appendSameStageHistory = (
   addAudit(draft, user, action, 'Application', application.id, `${action}: ${application.code}.`);
 };
 
-const handleUiApplicationTransition = async (request: Request, applicationId: string) => {
+const handleApplicationTransition = async (request: Request, applicationId: string) => {
   await wait();
   const auth = requireUser(request);
   if (auth.response) return auth.response;
@@ -1060,14 +1061,15 @@ const handleUiApplicationTransition = async (request: Request, applicationId: st
 
 const applicationHandlers = [
   http.post(`${API}/applications/:applicationId/transition`, ({ request, params }) =>
-    handleUiApplicationTransition(request, String(params.applicationId)),
+    handleApplicationTransition(request, String(params.applicationId)),
   ),
   http.get(`${API}/applications`, async ({ request }) => {
     await wait();
     const auth = requireUser(request);
     if (auth.response) return auth.response;
     const url = new URL(request.url);
-    let items = accessibleApplications(mockStore.getState(), auth.user);
+    const includeHandledHistory = url.searchParams.get('history') === 'true';
+    let items = accessibleApplications(mockStore.getState(), auth.user, includeHandledHistory);
     const q = url.searchParams.get('q')?.trim();
     const stage = url.searchParams.get('stage');
     const status = url.searchParams.get('status');
@@ -1099,51 +1101,131 @@ const applicationHandlers = [
   }),
   http.post(`${API}/applications`, async ({ request }) => {
     await wait();
-    const auth = requireUser(request, 'APPLICATION_CREATE');
+    const auth = requireUser(request);
     if (auth.response) return auth.response;
-    const body = await parseJson<Partial<Application> & { submit?: boolean }>(request);
+    const body = await parseJson<
+      Partial<Application> & {
+        applicantName?: string;
+        citizenOwnerId?: string;
+        fullName?: string;
+        mode?: 'DRAFT' | 'SUBMIT' | 'INTAKE';
+        notes?: string;
+        phone?: string;
+        submit?: boolean;
+      }
+    >(request);
+    const isCitizenCreate = auth.user.role === 'CITIZEN';
+    const isReceptionCreate = auth.user.role === 'RECEPTION_OFFICER';
+    const allowed = isCitizenCreate
+      ? hasPermission(auth.user, 'APPLICATION_CREATE')
+      : isReceptionCreate && hasPermission(auth.user, 'APPLICATION_INTAKE_CREATE');
+    if (!allowed) return apiError(403, 'FORBIDDEN', MESSAGES['MSG-03'], 'MSG-03');
+
     const state = mockStore.getState();
     const policy = state.policies.find(
       (item) => item.id === body.policyId && item.status === 'ACTIVE' && item.published,
     );
     if (!policy) return apiError(422, 'POLICY_NOT_APPLICABLE', MESSAGES['MSG-02'], 'MSG-02');
+
+    const requestedOwnerId = body.citizenOwnerId ?? body.citizenUserId;
+    const activeCitizens = state.users.filter(
+      (candidate) => candidate.role === 'CITIZEN' && candidate.status === 'ACTIVE',
+    );
+    const receptionSelectedOwner = requestedOwnerId
+      ? activeCitizens.find((candidate) => candidate.id === requestedOwnerId)
+      : (activeCitizens.find((candidate) => candidate.citizenId === body.citizenId) ??
+        (activeCitizens.length === 1 ? activeCitizens[0] : undefined));
+    const owner = isCitizenCreate ? auth.user : receptionSelectedOwner;
+    if (!owner) {
+      return apiError(
+        422,
+        'CITIZEN_OWNER_REQUIRED',
+        'Phải xác định công dân sở hữu hồ sơ.',
+        'MSG-04',
+      );
+    }
+
+    const contactPhone = String(body.contactPhone ?? body.phone ?? '').trim();
+    const details = String(
+      body.details ?? body.notes ?? (isReceptionCreate ? 'Hồ sơ được tiếp nhận tại quầy.' : ''),
+    ).trim();
+    const citizenName = String(
+      body.citizenName ?? body.applicantName ?? body.fullName ?? '',
+    ).trim();
+    const citizenId = String(body.citizenId ?? '').trim();
+    if (!body.address?.trim() || !contactPhone || !details || !citizenName || !citizenId) {
+      return apiError(422, 'VALIDATION_ERROR', MESSAGES['MSG-04'], 'MSG-04');
+    }
     if (
       state.applications.some(
         (item) =>
-          item.citizenUserId === auth.user.id &&
+          item.citizenId === citizenId &&
           item.policyId === policy.id &&
           !['ARCHIVED', 'REJECTED', 'CANCELLED'].includes(item.workflowStage),
       )
     ) {
       return apiError(409, 'DUPLICATE_APPLICATION', MESSAGES['MSG-18'], 'MSG-18');
     }
-    if (!body.address || !body.contactPhone || !body.details)
-      return apiError(422, 'VALIDATION_ERROR', MESSAGES['MSG-04'], 'MSG-04');
+
+    const submitted = isReceptionCreate || body.submit === true || body.mode === 'SUBMIT';
     const createdAt = nowIso();
+    const applicationId = createId('application');
+    const reception = isReceptionCreate ? auth.user : userForRole(state, 'RECEPTION_OFFICER');
+    const initialAction = isReceptionCreate
+      ? 'APPLICATION_CREATE_AT_COUNTER'
+      : submitted
+        ? 'SUBMIT_APPLICATION'
+        : 'APPLICATION_DRAFT_SAVE';
+    const publicStatus = submitted ? ('SUBMITTED' as const) : ('DRAFT' as const);
+    const workflowStage = submitted ? ('INTAKE' as const) : ('DRAFT' as const);
+    const history: ProcessingHistoryEntry = {
+      id: createId('history'),
+      applicationId,
+      actorId: auth.user.id,
+      actorName: auth.user.fullName,
+      actorRole: auth.user.role,
+      actorTitle: auth.user.title,
+      action: initialAction,
+      previousPublicStatus: 'DRAFT',
+      newPublicStatus: publicStatus,
+      previousStage: 'DRAFT',
+      newStage: workflowStage,
+      timestamp: createdAt,
+      comment: isReceptionCreate
+        ? `Cán bộ tiếp nhận tạo hồ sơ thay công dân ${citizenName}.`
+        : submitted
+          ? 'Công dân nộp hồ sơ trực tuyến.'
+          : 'Công dân lưu bản nháp hồ sơ.',
+    };
     const application: Application = {
-      id: createId('application'),
+      id: applicationId,
       code: `HS-${new Date().getFullYear()}-${String(state.applications.length + 1).padStart(4, '0')}`,
-      citizenId: auth.user.citizenId ?? `DEMO-${auth.user.id}`,
-      citizenUserId: auth.user.id,
-      citizenName: auth.user.fullName,
+      citizenId,
+      citizenUserId: owner.id,
+      citizenName,
+      dateOfBirth: body.dateOfBirth?.trim() || undefined,
       policyId: policy.id,
       policyCode: policy.code,
       policyName: policy.name,
-      address: body.address,
-      contactPhone: body.contactPhone,
-      contactEmail: body.contactEmail ?? auth.user.email,
-      submissionChannel: 'ONLINE',
-      publicStatus: body.submit ? 'SUBMITTED' : 'DRAFT',
-      workflowStage: body.submit ? 'INTAKE' : 'DRAFT',
-      currentHandlerRole: body.submit ? 'RECEPTION_OFFICER' : 'CITIZEN',
+      address: body.address.trim(),
+      contactPhone,
+      contactEmail: body.contactEmail?.trim() || owner.email,
+      submissionChannel: isReceptionCreate ? 'IN_PERSON' : 'ONLINE',
+      publicStatus,
+      workflowStage,
+      currentHandlerRole: submitted ? 'RECEPTION_OFFICER' : 'CITIZEN',
+      assignedUserId: submitted ? reception?.id : owner.id,
       householdSize: Number(body.householdSize ?? 1),
       monthlyIncome: Number(body.monthlyIncome ?? 0),
-      details: body.details,
-      documents: body.documents ?? [],
+      details,
+      documents: (body.documents ?? []).map((document) => ({
+        ...document,
+        applicationId,
+      })),
       supplementRequests: [],
       finalDecision: 'PENDING',
-      history: [],
-      submittedAt: body.submit ? createdAt : undefined,
+      history: [history],
+      submittedAt: submitted ? createdAt : undefined,
       createdAt,
       updatedAt: createdAt,
     };
@@ -1152,25 +1234,33 @@ const applicationHandlers = [
       addAudit(
         draft,
         auth.user,
-        body.submit ? 'APPLICATION_SUBMIT' : 'APPLICATION_DRAFT_SAVE',
+        initialAction,
         'Application',
         application.id,
-        `Tạo hồ sơ ${application.code}.`,
+        isReceptionCreate
+          ? `Tiếp nhận hồ sơ ${application.code} thay công dân ${citizenName}.`
+          : `Tạo hồ sơ ${application.code}.`,
       );
-      if (body.submit) {
-        const reception = userForRole(draft, 'RECEPTION_OFFICER');
-        if (reception)
-          addNotification(
-            draft,
-            reception.id,
-            'Có hồ sơ mới',
-            `Hồ sơ ${application.code} đang chờ tiếp nhận.`,
-            `/reception/intakes/${application.id}`,
-          );
+      if (isReceptionCreate) {
+        addNotification(
+          draft,
+          owner.id,
+          'Hồ sơ đã được tiếp nhận tại quầy',
+          `Hồ sơ ${application.code} đã được cán bộ tiếp nhận tạo trên hệ thống.`,
+          `/citizen/applications/${application.id}`,
+        );
+      } else if (submitted && reception) {
+        addNotification(
+          draft,
+          reception.id,
+          'Có hồ sơ mới',
+          `Hồ sơ ${application.code} đang chờ tiếp nhận.`,
+          `/reception/intakes/${application.id}`,
+        );
       }
     });
     return HttpResponse.json(
-      { data: application, message: body.submit ? MESSAGES['MSG-16'] : MESSAGES['MSG-17'] },
+      { data: application, message: submitted ? MESSAGES['MSG-16'] : MESSAGES['MSG-17'] },
       { status: 201 },
     );
   }),
@@ -1201,28 +1291,73 @@ const applicationHandlers = [
       hasPermission(auth.user, 'APPLICATION_REVIEW_AS_HEAD');
     if (!citizenDraft && !intakeUpdate && !appraisalUpdate && !headUpdate)
       return apiError(403, 'FORBIDDEN', MESSAGES['MSG-03'], 'MSG-03');
+
+    const nextPolicy = citizenDraft
+      ? state.policies.find(
+          (item) =>
+            item.id === (body.policyId ?? application.policyId) &&
+            item.status === 'ACTIVE' &&
+            item.published,
+        )
+      : undefined;
+    const nextCitizenName = citizenDraft
+      ? String(body.citizenName ?? application.citizenName).trim()
+      : application.citizenName;
+    const nextCitizenId = citizenDraft
+      ? String(body.citizenId ?? application.citizenId).trim()
+      : application.citizenId;
+    if (citizenDraft && (!nextPolicy || !nextCitizenName || !nextCitizenId)) {
+      return apiError(422, 'VALIDATION_ERROR', MESSAGES['MSG-04'], 'MSG-04');
+    }
+    if (
+      citizenDraft &&
+      state.applications.some(
+        (item) =>
+          item.id !== application.id &&
+          item.citizenId === nextCitizenId &&
+          item.policyId === nextPolicy!.id &&
+          !['ARCHIVED', 'REJECTED', 'CANCELLED'].includes(item.workflowStage),
+      )
+    ) {
+      return apiError(409, 'DUPLICATE_APPLICATION', MESSAGES['MSG-18'], 'MSG-18');
+    }
+
     let updated!: Application;
     mockStore.update((draft) => {
       const target = draft.applications.find((item) => item.id === params.applicationId)!;
+      if (citizenDraft) {
+        target.citizenName = nextCitizenName;
+        target.citizenId = nextCitizenId;
+        target.policyId = nextPolicy!.id;
+        target.policyCode = nextPolicy!.code;
+        target.policyName = nextPolicy!.name;
+      }
       const allowedFields: Array<keyof Application> =
         citizenDraft || intakeUpdate
-          ? ['address', 'contactPhone', 'contactEmail', 'householdSize', 'monthlyIncome', 'details']
+          ? [
+              'address',
+              'contactPhone',
+              'contactEmail',
+              'dateOfBirth',
+              'householdSize',
+              'monthlyIncome',
+              'details',
+              'documents',
+            ]
           : appraisalUpdate
             ? ['appraisalConclusion', 'appraisalNote', 'calculation', 'rejectionReason']
             : ['headOpinion', 'rejectionReason'];
       allowedFields.forEach((field) => {
         if (body[field] !== undefined) Object.assign(target, { [field]: body[field] });
       });
-      target.updatedAt = nowIso();
-      updated = structuredClone(target);
-      addAudit(
+      appendSameStageHistory(
         draft,
+        target,
         auth.user,
-        'APPLICATION_UPDATE',
-        'Application',
-        target.id,
-        `Cập nhật hồ sơ ${target.code}.`,
+        citizenDraft ? 'APPLICATION_DRAFT_UPDATE' : 'APPLICATION_UPDATE',
+        citizenDraft ? 'Công dân cập nhật bản nháp hồ sơ.' : undefined,
       );
+      updated = structuredClone(target);
     });
     return HttpResponse.json({ data: updated, message: MESSAGES['MSG-05'] });
   }),
@@ -1346,100 +1481,9 @@ const applicationHandlers = [
     });
     return HttpResponse.json({ data: requestRecord, message: MESSAGES['MSG-21'] }, { status: 201 });
   }),
-  http.post(`${API}/applications/:applicationId/transitions`, async ({ request, params }) => {
-    await wait();
-    const auth = requireUser(request);
-    if (auth.response) return auth.response;
-    const body = await parseJson<{
-      action?: ApplicationTransitionAction;
-      comment?: string;
-      reason?: string;
-      headOpinion?: string;
-      appraisalConclusion?: Application['appraisalConclusion'];
-      appraisalNote?: string;
-      calculation?: Application['calculation'];
-      documents?: Application['documents'];
-    }>(request);
-    if (!body.action || !APPLICATION_TRANSITION_ACTIONS.includes(body.action))
-      return apiError(422, 'INVALID_ACTION', MESSAGES['MSG-02'], 'MSG-02');
-    const state = mockStore.getState();
-    const application = state.applications.find((item) => item.id === params.applicationId);
-    if (!application) return apiError(404, 'NOT_FOUND', MESSAGES['MSG-01'], 'MSG-01');
-    if (body.action === 'SIGN_DECISION' && state.scenario === 'signature-failure')
-      return apiError(503, 'SIGNATURE_FAILED', MESSAGES['MSG-44'], 'MSG-44');
-    const candidate = structuredClone(application);
-    if (body.reason) candidate.rejectionReason = body.reason;
-    if (body.headOpinion) candidate.headOpinion = body.headOpinion;
-    if (body.appraisalConclusion) candidate.appraisalConclusion = body.appraisalConclusion;
-    if (body.appraisalNote) candidate.appraisalNote = body.appraisalNote;
-    if (body.calculation) candidate.calculation = body.calculation;
-    if (body.documents) candidate.documents = body.documents;
-    const validation = validateApplicationTransition(candidate, body.action, auth.user);
-    if (!validation.allowed) {
-      const status = validation.reason === MESSAGES['MSG-03'] ? 403 : 409;
-      return apiError(
-        status,
-        status === 403 ? 'FORBIDDEN' : 'INVALID_TRANSITION',
-        validation.reason ?? MESSAGES['MSG-02'],
-        status === 403 ? 'MSG-03' : 'MSG-02',
-      );
-    }
-    let updated!: Application;
-    mockStore.update((draft) => {
-      const target = draft.applications.find((item) => item.id === application.id)!;
-      if (body.reason) target.rejectionReason = body.reason;
-      if (body.headOpinion) target.headOpinion = body.headOpinion;
-      if (body.appraisalConclusion) target.appraisalConclusion = body.appraisalConclusion;
-      if (body.appraisalNote) target.appraisalNote = body.appraisalNote;
-      if (body.calculation) target.calculation = body.calculation;
-      if (body.documents) target.documents = body.documents;
-      if (body.action === 'SUBMIT_SUPPLEMENT') {
-        const supplement = target.supplementRequests.find((item) => item.status === 'OPEN');
-        if (supplement) {
-          supplement.status = 'SUBMITTED';
-          supplement.submittedAt = nowIso();
-        }
-      }
-      if (body.action === 'CONFIRM_OCR') {
-        target.documents.forEach((document) => {
-          if (document.ocrStatus === 'COMPLETED') {
-            document.ocrStatus = 'VERIFIED';
-            document.verifiedBy = auth.user.id;
-            document.verifiedAt = nowIso();
-          }
-        });
-      }
-      if (body.action === 'FINAL_APPROVE') target.finalDecision = 'APPROVED';
-      if (body.action === 'SIGN_DECISION') ensureSignedDocument(draft, target, auth.user);
-      if (body.action === 'ISSUE_DECISION') issueDocument(draft, target, auth.user);
-      if (body.action === 'PUBLISH_RESULT') {
-        target.resultPublishedAt = nowIso();
-        addNotification(
-          draft,
-          target.citizenUserId,
-          'Kết quả hồ sơ đã được công bố',
-          `Hồ sơ ${target.code} đã có kết quả.`,
-          `/citizen/applications/${target.id}`,
-        );
-      }
-      if (body.action === 'ARCHIVE_APPLICATION' && target.decisionDocumentId) {
-        const document = draft.officialDocuments.find(
-          (item) => item.id === target.decisionDocumentId,
-        );
-        if (document) document.status = 'ARCHIVED';
-      }
-      applyTransition(
-        draft,
-        target,
-        auth.user,
-        body.action!,
-        validation,
-        body.comment ?? body.reason,
-      );
-      updated = structuredClone(target);
-    });
-    return HttpResponse.json({ data: updated, message: transitionMessage(body.action) });
-  }),
+  http.post(`${API}/applications/:applicationId/transitions`, ({ request, params }) =>
+    handleApplicationTransition(request, String(params.applicationId)),
+  ),
 ];
 
 const transitionMessage = (action: ApplicationTransitionAction) =>

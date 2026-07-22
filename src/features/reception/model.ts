@@ -63,6 +63,7 @@ export interface ApplicationQuery {
 }
 
 export interface IntakeInput {
+  citizenOwnerId?: string;
   citizenName: string;
   citizenId: string;
   phone: string;
@@ -142,7 +143,7 @@ export function normalizeApplication(value: unknown, index = 0): ApplicationReco
     code: text(item.code ?? item.applicationCode, `HS-${String(index + 1).padStart(4, '0')}`),
     citizenName: text(item.citizenName ?? item.applicantName ?? citizen.fullName, 'Chưa cập nhật'),
     citizenId: text(item.citizenId ?? citizen.citizenId) || undefined,
-    phone: text(item.phone ?? citizen.phone) || undefined,
+    phone: text(item.contactPhone ?? item.phone ?? citizen.phone) || undefined,
     address: text(item.address ?? citizen.address) || undefined,
     policyName: text(item.policyName ?? policy.name, 'Chưa xác định chính sách'),
     policyId: text(item.policyId ?? policy.id) || undefined,
@@ -151,7 +152,7 @@ export function normalizeApplication(value: unknown, index = 0): ApplicationReco
     submittedAt: text(item.submittedAt ?? item.createdAt, new Date().toISOString()),
     dueDate: text(item.dueDate) || undefined,
     channel: text(item.channel ?? item.submissionChannel) || undefined,
-    notes: text(item.notes ?? item.description) || undefined,
+    notes: text(item.details ?? item.notes ?? item.description) || undefined,
     documents: documents.map(normalizeDocument),
     history: history.map(normalizeHistory),
   };

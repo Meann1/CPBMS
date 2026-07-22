@@ -1,5 +1,22 @@
-import { DownloadOutlined, FileAddOutlined, FileTextOutlined } from '@ant-design/icons';
-import { Alert, Button, Col, Descriptions, List, Row, Space, Timeline, Typography } from 'antd';
+import {
+  DownloadOutlined,
+  EditOutlined,
+  FileAddOutlined,
+  FileTextOutlined,
+  SendOutlined,
+} from '@ant-design/icons';
+import {
+  Alert,
+  App,
+  Button,
+  Col,
+  Descriptions,
+  List,
+  Row,
+  Space,
+  Timeline,
+  Typography,
+} from 'antd';
 import { Link, useParams } from 'react-router-dom';
 import { PageTitle, SurfaceCard } from '../../../shared/components/PageElements';
 import {
@@ -8,12 +25,20 @@ import {
   CitizenLoading,
   CitizenStatusTag,
 } from '../components/CitizenCommon';
-import { useApplication } from '../hooks';
-import { formatCurrency, formatDateTime, isSupplementStatus, workflowStageLabels } from '../utils';
+import { useApplication, useTransitionApplication } from '../hooks';
+import {
+  formatCurrency,
+  formatDateTime,
+  getCitizenApiError,
+  isSupplementStatus,
+  workflowStageLabels,
+} from '../utils';
 
 export function CitizenApplicationDetailPage() {
   const { id } = useParams();
   const application = useApplication(id);
+  const submitDraft = useTransitionApplication(id ?? '');
+  const { message, modal } = App.useApp();
 
   if (!id) return <CitizenEmpty description="Không xác định được hồ sơ." />;
   if (application.isLoading) return <CitizenLoading rows={12} />;
@@ -23,8 +48,21 @@ export function CitizenApplicationDetailPage() {
   if (!application.data) return <CitizenEmpty description="Không có dữ liệu." />;
 
   const item = application.data;
+  const canEditDraft = item.status === 'DRAFT';
   const canSupplement = isSupplementStatus(item.status);
   const decisionReady = Boolean(item.decision?.documentUrl);
+  const confirmSubmitDraft = () => {
+    modal.confirm({
+      title: 'Gửi hồ sơ sang bước tiếp nhận?',
+      content: 'Hồ sơ đã gửi sẽ không còn được chỉnh sửa như bản nháp.',
+      okText: 'Gửi hồ sơ',
+      cancelText: 'Hủy',
+      onOk: async () => {
+        await submitDraft.mutateAsync({ action: 'SUBMIT_APPLICATION' });
+        message.success('Đã gửi hồ sơ sang bước tiếp nhận.');
+      },
+    });
+  };
 
   return (
     <Space direction="vertical" size={20} style={{ width: '100%' }}>
@@ -35,6 +73,21 @@ export function CitizenApplicationDetailPage() {
         extra={
           <Space wrap>
             <CitizenStatusTag status={item.status} />
+            {canEditDraft && (
+              <Button icon={<EditOutlined />}>
+                <Link to={`/citizen/applications/${item.id}/edit`}>Chỉnh sửa</Link>
+              </Button>
+            )}
+            {canEditDraft && (
+              <Button
+                type="primary"
+                icon={<SendOutlined />}
+                loading={submitDraft.isPending}
+                onClick={confirmSubmitDraft}
+              >
+                Gửi hồ sơ
+              </Button>
+            )}
             {canSupplement && (
               <Button type="primary" icon={<FileAddOutlined />}>
                 <Link to={`/citizen/applications/${item.id}/supplement`}>Bổ sung hồ sơ</Link>
@@ -53,6 +106,17 @@ export function CitizenApplicationDetailPage() {
           </Space>
         }
       />
+
+      {submitDraft.isError && (
+        <Alert
+          closable
+          showIcon
+          type="error"
+          title="Không thể gửi hồ sơ"
+          description={getCitizenApiError(submitDraft.error)}
+          onClose={() => submitDraft.reset()}
+        />
+      )}
 
       {canSupplement && item.supplementRequest && (
         <Alert
@@ -112,7 +176,7 @@ export function CitizenApplicationDetailPage() {
               </Descriptions>
             </SurfaceCard>
 
-            <SurfaceCard title="Thông tin người nộp">
+            <SurfaceCard title="Thông tin người được đăng ký">
               <Descriptions bordered column={{ xs: 1, sm: 2 }} size="small">
                 <Descriptions.Item label="Họ và tên">{item.applicantName ?? '—'}</Descriptions.Item>
                 <Descriptions.Item label="Số định danh">{item.citizenId ?? '—'}</Descriptions.Item>

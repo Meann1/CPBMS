@@ -109,6 +109,7 @@ export interface CitizenApplication {
   address?: string;
   householdSize?: number;
   monthlyIncome?: number;
+  householdNote?: string;
   submissionChannel?: string;
   documents: ApplicationDocument[];
   history: ProcessingHistoryEntry[];
@@ -164,7 +165,7 @@ export interface ApplicationFilters {
   pageSize?: number;
 }
 
-export interface CreateApplicationPayload {
+export interface ApplicationFormPayload {
   policyId: string;
   applicantName?: string;
   fullName?: string;
@@ -178,13 +179,23 @@ export interface CreateApplicationPayload {
   householdNote?: string;
   submissionChannel: 'ONLINE';
   documents: Array<{
+    id?: string;
     name: string;
     fileName: string;
     type: string;
     size: number;
+    url?: string;
+    uploadedAt?: string;
+    required?: boolean;
+    ocrStatus?: string;
   }>;
+}
+
+export interface CreateApplicationPayload extends ApplicationFormPayload {
   mode: 'DRAFT' | 'SUBMIT';
 }
+
+export type UpdateApplicationPayload = ApplicationFormPayload;
 
 export interface ApplicationTransitionPayload {
   action: string;

@@ -236,6 +236,14 @@ export default function App() {
             }
           />
           <Route
+            path="/citizen/applications/:id/edit"
+            element={
+              <Guarded role="CITIZEN" permission="APPLICATION_UPDATE_OWN_DRAFT">
+                <ApplicationSubmissionPage />
+              </Guarded>
+            }
+          />
+          <Route
             path="/citizen/applications/:id"
             element={
               <Guarded role="CITIZEN" permission="APPLICATION_VIEW_OWN">

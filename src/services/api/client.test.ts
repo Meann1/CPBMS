@@ -9,6 +9,13 @@ async function loadApiClient(mockApiEnabled: boolean, configuredBaseUrl: string)
   return (await import('./client')).apiClient;
 }
 
+async function loadWorkflowApiClient(mockApiEnabled: boolean, configuredBaseUrl: string) {
+  vi.stubEnv('VITE_ENABLE_MOCK_API', String(mockApiEnabled));
+  vi.stubEnv('VITE_API_BASE_URL', configuredBaseUrl);
+  vi.resetModules();
+  return (await import('./client')).workflowApiClient;
+}
+
 afterEach(() => {
   vi.unstubAllEnvs();
   vi.resetModules();
@@ -31,5 +38,11 @@ describe('apiClient routing', () => {
     const client = await loadApiClient(false, '  ');
 
     expect(client.getUri({ url: '/policies' })).toBe('/api/policies');
+  });
+
+  it('keeps Application Workflow on MSW even when general business APIs use Backend', async () => {
+    const client = await loadWorkflowApiClient(false, BACKEND_URL);
+
+    expect(client.getUri({ url: '/applications' })).toBe('/api/applications');
   });
 });

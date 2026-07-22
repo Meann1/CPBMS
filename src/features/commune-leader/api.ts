@@ -1,4 +1,4 @@
-import { apiClient } from '../../services/api/client';
+import { workflowApiClient } from '../../services/api/client';
 import { finalApplication, finalList } from './model';
 
 export type LeaderAction =
@@ -6,7 +6,7 @@ export type LeaderAction =
 
 export const leaderApi = {
   async dashboard() {
-    const response = await apiClient.get('/dashboard/commune-leader');
+    const response = await workflowApiClient.get('/dashboard/commune-leader');
     const payload = response.data?.data ?? response.data ?? {};
     return {
       metrics: Array.isArray(payload.metrics)
@@ -37,7 +37,7 @@ export const leaderApi = {
     };
   },
   async applications(params: Record<string, unknown> = {}) {
-    const response = await apiClient.get('/applications', {
+    const response = await workflowApiClient.get('/applications', {
       params: {
         queue: 'commune-leader',
         scope: 'commune-leader',
@@ -51,13 +51,16 @@ export const leaderApi = {
     return finalList(response.data);
   },
   async application(id: string) {
-    const response = await apiClient.get(`/applications/${id}`, {
+    const response = await workflowApiClient.get(`/applications/${id}`, {
       params: { context: 'commune-leader' },
     });
     return finalApplication(response.data);
   },
   async transition(id: string, action: LeaderAction, payload: Record<string, unknown> = {}) {
-    const response = await apiClient.post(`/applications/${id}/transition`, { action, ...payload });
+    const response = await workflowApiClient.post(`/applications/${id}/transition`, {
+      action,
+      ...payload,
+    });
     return finalApplication(response.data);
   },
 };
