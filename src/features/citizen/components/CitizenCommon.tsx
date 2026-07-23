@@ -143,11 +143,13 @@ export function CitizenSuccessResult({
   title,
   subTitle,
   trackingCode,
+  trackingLabel = 'Mã theo dõi',
   onReset,
 }: {
   title: string;
   subTitle?: string;
   trackingCode?: string;
+  trackingLabel?: string;
   onReset?: () => void;
 }) {
   return (
@@ -159,7 +161,7 @@ export function CitizenSuccessResult({
           {subTitle && <span>{subTitle}</span>}
           {trackingCode && (
             <Typography.Text copyable strong>
-              Mã theo dõi: {trackingCode}
+              {trackingLabel}: {trackingCode}
             </Typography.Text>
           )}
         </Space>

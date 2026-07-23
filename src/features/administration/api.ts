@@ -1,14 +1,26 @@
 import type {
-  AuditLog,
   BackupRecord,
-  DashboardSummary,
-  PaginatedResponse,
   Permission,
   SystemConfiguration,
   SystemRole,
-  User,
 } from '../../shared/types/domain';
+import {
+  mapAdminPage,
+  normalizeBackendError,
+  unwrapApiResponse,
+  type AdminPage,
+  type ApiResponse,
+  type BackendPageResult,
+} from '../../services/api/backendContracts';
+import { backendClient } from '../../services/api/backendClient';
 import { apiClient } from '../../services/api/client';
+import type {
+  AdminAuditLog,
+  AdminAuditLogDetail,
+  AdminDashboard,
+  AdminUserDetail,
+  AdminUserListItem,
+} from './types';
 
 export interface RoleSummary {
   role: SystemRole;
@@ -31,51 +43,95 @@ export interface ExtendedSystemConfiguration extends SystemConfiguration {
 
 type DataResponse<T> = { data: T; message?: string };
 
+async function fromBackend<T>(request: Promise<{ data: ApiResponse<T> }>): Promise<T> {
+  try {
+    const response = await request;
+    return unwrapApiResponse(response.data);
+  } catch (error) {
+    throw normalizeBackendError(error);
+  }
+}
+
+function adaptAuditLog(dto: AdminAuditLog): AdminAuditLog {
+  return {
+    id: dto.id,
+    userId: dto.userId ?? null,
+    actorName: dto.actorName ?? null,
+    action: dto.action,
+    entityType: dto.entityType,
+    entityId: dto.entityId ?? null,
+    oldValue: dto.oldValue ?? null,
+    newValue: dto.newValue ?? null,
+    ipAddress: dto.ipAddress ?? null,
+    severity: dto.severity,
+    createdAt: dto.createdAt,
+  };
+}
+
+export function adaptAdminUserListItem(dto: AdminUserListItem): AdminUserListItem {
+  return {
+    id: dto.id,
+    username: dto.username,
+    name: dto.name,
+    roleId: dto.roleId ?? null,
+    roleName: dto.roleName ?? null,
+    email: dto.email ?? null,
+    status: dto.status,
+    tempLocked: Boolean(dto.tempLocked),
+  };
+}
+
+export function adaptAdminUserDetail(dto: AdminUserDetail): AdminUserDetail {
+  return {
+    ...adaptAdminUserListItem(dto),
+    phone: dto.phone ?? null,
+    position: dto.position ?? null,
+    assignedArea: dto.assignedArea ?? null,
+    lockedUntil: dto.lockedUntil ?? null,
+    failedLoginAttempts: dto.failedLoginAttempts ?? null,
+    lastLoginAt: dto.lastLoginAt ?? null,
+    dob: dto.dob ?? null,
+    gender: dto.gender ?? null,
+    nationalIdVerified: dto.nationalIdVerified ?? null,
+    createdAt: dto.createdAt ?? null,
+    updatedAt: dto.updatedAt ?? null,
+  };
+}
+
 export const administrationApi = {
-  async dashboard(): Promise<DashboardSummary> {
-    const { data } = await apiClient.get<DataResponse<DashboardSummary>>(
-      '/dashboard/administration',
+  async dashboard(): Promise<AdminDashboard> {
+    return fromBackend(
+      backendClient.get<ApiResponse<AdminDashboard>>('/admin/dashboard', {
+        params: { recentSize: 5 },
+      }),
     );
-    return data.data;
   },
 
   async users(params: {
     q?: string;
     page?: number;
     pageSize?: number;
-  }): Promise<PaginatedResponse<User>> {
-    const { data } = await apiClient.get<PaginatedResponse<User>>('/users', { params });
-    return data;
+  }): Promise<BackendPageResult<AdminUserListItem>> {
+    const page = await fromBackend(
+      backendClient.get<ApiResponse<AdminPage<AdminUserListItem>>>('/admin/users', {
+        params: {
+          q: params.q,
+          page: Math.max(0, (params.page ?? 1) - 1),
+          size: params.pageSize ?? 20,
+        },
+      }),
+    );
+    const mapped = mapAdminPage(page);
+    return { ...mapped, items: mapped.items.map(adaptAdminUserListItem) };
   },
 
-  async user(userId: string): Promise<User> {
-    const { data } = await apiClient.get<DataResponse<User>>(`/users/${userId}`);
-    return data.data;
-  },
-
-  async createUser(
-    payload: Pick<
-      User,
-      'username' | 'fullName' | 'email' | 'phone' | 'role' | 'title' | 'administrativeArea'
-    >,
-  ): Promise<User> {
-    const { data } = await apiClient.post<DataResponse<User>>('/users', payload);
-    return data.data;
-  },
-
-  async updateUser(
-    userId: string,
-    payload: Partial<Pick<User, 'fullName' | 'role' | 'permissions'>>,
-  ): Promise<User> {
-    const { data } = await apiClient.patch<DataResponse<User>>(`/users/${userId}`, payload);
-    return data.data;
-  },
-
-  async deactivateUser(userId: string): Promise<User> {
-    const { data } = await apiClient.patch<DataResponse<User>>(`/users/${userId}`, {
-      action: 'DEACTIVATE',
-    });
-    return data.data;
+  async user(userId: string): Promise<AdminUserDetail> {
+    const user = await fromBackend(
+      backendClient.get<ApiResponse<AdminUserDetail>>(
+        `/admin/users/${encodeURIComponent(userId)}`,
+      ),
+    );
+    return adaptAdminUserDetail(user);
   },
 
   async roles(): Promise<RoleSummary[]> {
@@ -116,14 +172,25 @@ export const administrationApi = {
     q?: string;
     page?: number;
     pageSize?: number;
-  }): Promise<PaginatedResponse<AuditLog>> {
-    const { data } = await apiClient.get<PaginatedResponse<AuditLog>>('/audit-logs', { params });
-    return data;
+  }): Promise<BackendPageResult<AdminAuditLog>> {
+    const page = await fromBackend(
+      backendClient.get<ApiResponse<AdminPage<AdminAuditLog>>>('/admin/logs', {
+        params: {
+          q: params.q,
+          page: Math.max(0, (params.page ?? 1) - 1),
+          size: params.pageSize ?? 20,
+        },
+      }),
+    );
+    const mapped = mapAdminPage(page);
+    return { ...mapped, items: mapped.items.map(adaptAuditLog) };
   },
 
-  async auditLog(auditId: string): Promise<AuditLog> {
-    const { data } = await apiClient.get<DataResponse<AuditLog>>(`/audit-logs/${auditId}`);
-    return data.data;
+  async auditLog(auditId: number): Promise<AdminAuditLogDetail> {
+    const log = await fromBackend(
+      backendClient.get<ApiResponse<AdminAuditLogDetail>>(`/admin/logs/${auditId}`),
+    );
+    return { ...adaptAuditLog(log), actorRole: log.actorRole ?? null };
   },
 
   async backups(): Promise<BackupRecord[]> {

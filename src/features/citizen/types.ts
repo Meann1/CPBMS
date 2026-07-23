@@ -236,9 +236,32 @@ export interface SupportRequestPayload {
   contact?: string;
 }
 
+export const SUPPORT_REQUEST_CATEGORIES = [
+  'APPLICATION_GUIDANCE',
+  'POLICY_CLARIFICATION',
+  'TECHNICAL_ISSUE',
+] as const;
+
+export type SupportRequestCategory = (typeof SUPPORT_REQUEST_CATEGORIES)[number];
+
+export interface CreateBackendSupportRequestPayload {
+  subject: string;
+  category: SupportRequestCategory;
+  content: string;
+}
+
 export interface SupportRequestResult {
   id: string;
-  trackingCode: string;
+  referenceNumber?: string;
   status: string;
-  createdAt?: string;
+  submissionDate?: string;
+}
+
+export interface CitizenSupportRequest {
+  id: string;
+  referenceNumber?: string;
+  category: SupportRequestCategory;
+  subject: string;
+  status: 'PENDING' | 'IN_PROGRESS' | 'RESOLVED' | string;
+  submissionDate?: string;
 }

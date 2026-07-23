@@ -51,6 +51,13 @@ const backendPassthroughHandlers = [
   http.put(`${BACKEND_API_BASE_URL}/users/profile`, () => passthrough()),
   http.get(`${BACKEND_API_BASE_URL}/provinces`, () => passthrough()),
   http.get(`${BACKEND_API_BASE_URL}/provinces/:provinceCode/wards`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/admin/dashboard`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/admin/logs`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/admin/logs/:auditId`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/admin/users`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/admin/users/:userId`, () => passthrough()),
+  http.post(`${BACKEND_API_BASE_URL}/support-requests`, () => passthrough()),
+  http.get(`${BACKEND_API_BASE_URL}/support-requests/my`, () => passthrough()),
 ];
 
 const apiError = (

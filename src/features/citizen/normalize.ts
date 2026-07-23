@@ -397,8 +397,8 @@ export function normalizeSupportResult(payload: unknown): SupportRequestResult {
   const id = text(source, ['id', 'requestId', 'uuid']);
   return {
     id,
-    trackingCode: text(source, ['trackingCode', 'code', 'referenceNumber'], id),
+    referenceNumber: text(source, ['trackingCode', 'code', 'referenceNumber']) || undefined,
     status: text(source, ['status'], 'SUBMITTED'),
-    createdAt: text(source, ['createdAt', 'submittedAt']) || undefined,
+    submissionDate: text(source, ['submissionDate', 'createdAt', 'submittedAt']) || undefined,
   };
 }

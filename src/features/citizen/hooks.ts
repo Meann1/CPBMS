@@ -3,6 +3,7 @@ import { citizenApi } from './api';
 import type {
   ApplicationFilters,
   ApplicationTransitionPayload,
+  CreateBackendSupportRequestPayload,
   CreateApplicationPayload,
   PolicyFilters,
   SupportRequestPayload,
@@ -21,6 +22,9 @@ export const citizenQueryKeys = {
   notificationsRoot: () => [...citizenQueryKeys.all, 'notifications'] as const,
   notifications: (filters: { read?: boolean; page?: number; pageSize?: number }) =>
     [...citizenQueryKeys.notificationsRoot(), filters] as const,
+  supportRequestsRoot: () => [...citizenQueryKeys.all, 'support-requests', 'real'] as const,
+  supportRequests: (filters: { page?: number; pageSize?: number }) =>
+    [...citizenQueryKeys.supportRequestsRoot(), filters] as const,
 };
 
 export function useCitizenDashboard() {
@@ -133,7 +137,25 @@ export function useChat() {
 }
 
 export function useSubmitSupport() {
+  const queryClient = useQueryClient();
   return useMutation({
-    mutationFn: (payload: SupportRequestPayload) => citizenApi.submitSupportRequest(payload),
+    mutationFn: (payload: CreateBackendSupportRequestPayload) =>
+      citizenApi.submitSupportRequest(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: citizenQueryKeys.supportRequestsRoot() });
+    },
+  });
+}
+
+export function useMySupportRequests(filters: { page?: number; pageSize?: number } = {}) {
+  return useQuery({
+    queryKey: citizenQueryKeys.supportRequests(filters),
+    queryFn: () => citizenApi.getMySupportRequests(filters),
+  });
+}
+
+export function useSubmitFeedback() {
+  return useMutation({
+    mutationFn: (payload: SupportRequestPayload) => citizenApi.submitFeedbackRequest(payload),
   });
 }

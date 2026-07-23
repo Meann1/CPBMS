@@ -76,6 +76,13 @@ describe('hybrid MSW Backend passthrough', () => {
     ['PUT', '/users/profile'],
     ['GET', '/provinces'],
     ['GET', '/provinces/01/wards'],
+    ['GET', '/admin/dashboard'],
+    ['GET', '/admin/logs'],
+    ['GET', '/admin/logs/17'],
+    ['GET', '/admin/users'],
+    ['GET', '/admin/users/user-1'],
+    ['POST', '/support-requests'],
+    ['GET', '/support-requests/my'],
   ] as const)('bypass đúng %s %s tới Backend thật', async (method, path) => {
     const url = `${BACKEND_API_BASE_URL}${path}`;
     const request = new Request(url, { method }) as StrictRequest<DefaultBodyType>;

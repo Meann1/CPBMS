@@ -1,5 +1,14 @@
 import { apiClient, workflowApiClient } from '../../services/api/client';
 import {
+  mapSpringPage,
+  normalizeBackendError,
+  unwrapApiResponse,
+  type ApiResponse,
+  type BackendPageResult,
+  type SpringPage,
+} from '../../services/api/backendContracts';
+import { backendClient } from '../../services/api/backendClient';
+import {
   normalizeApplication,
   normalizeApplicationList,
   normalizeChatResponse,
@@ -14,9 +23,12 @@ import type {
   ApplicationFilters,
   ApplicationFormPayload,
   ApplicationTransitionPayload,
+  CitizenSupportRequest,
+  CreateBackendSupportRequestPayload,
   CreateApplicationPayload,
   PolicyFilters,
   SupportRequestPayload,
+  SupportRequestResult,
 } from './types';
 
 function applicationDocuments(payload: ApplicationFormPayload, applicationId = '') {
@@ -192,12 +204,77 @@ export const citizenApi = {
     return normalizeChatResponse(response.data);
   },
 
-  async submitSupportRequest(payload: SupportRequestPayload) {
+  async submitFeedbackRequest(payload: SupportRequestPayload) {
     const response = await apiClient.post('/support', {
       ...payload,
       attachmentName: payload.attachment?.name ?? payload.attachmentName,
       contact: payload.contact || payload.contactEmail || payload.contactPhone,
     });
     return normalizeSupportResult(response.data);
+  },
+
+  async submitSupportRequest(
+    payload: CreateBackendSupportRequestPayload,
+  ): Promise<SupportRequestResult> {
+    try {
+      const { data } = await backendClient.post<ApiResponse<{
+        id: string;
+        referenceNumber?: string;
+        status: string;
+        submissionDate?: string;
+      }>>('/support-requests', {
+        category: payload.category,
+        subject: payload.subject.trim(),
+        description: payload.content.trim(),
+      });
+      const created = unwrapApiResponse(data);
+      return {
+        id: created.id,
+        referenceNumber: created.referenceNumber,
+        status: created.status,
+        submissionDate: created.submissionDate,
+      };
+    } catch (error) {
+      throw normalizeBackendError(error);
+    }
+  },
+
+  async getMySupportRequests(params: {
+    page?: number;
+    pageSize?: number;
+  } = {}): Promise<BackendPageResult<CitizenSupportRequest>> {
+    try {
+      const { data } = await backendClient.get<
+        ApiResponse<
+          SpringPage<{
+            id: string;
+            referenceNumber?: string;
+            category: CitizenSupportRequest['category'];
+            subject: string;
+            status: CitizenSupportRequest['status'];
+            submissionDate?: string;
+          }>
+        >
+      >('/support-requests/my', {
+        params: {
+          page: Math.max(0, (params.page ?? 1) - 1),
+          size: params.pageSize ?? 10,
+        },
+      });
+      const mapped = mapSpringPage(unwrapApiResponse(data));
+      return {
+        ...mapped,
+        items: mapped.items.map((item) => ({
+          id: item.id,
+          referenceNumber: item.referenceNumber,
+          category: item.category,
+          subject: item.subject,
+          status: item.status,
+          submissionDate: item.submissionDate,
+        })),
+      };
+    } catch (error) {
+      throw normalizeBackendError(error);
+    }
   },
 };
